@@ -92,6 +92,7 @@ def test_review_does_not_generate_without_consent(text):
     ("Зміни місто на Одеса", {"city": "Одеса"}),
     ("місто Одеса", {"city": "Одеса"}),
     ("дата 20.01.2027", {"date": "20.01.2027"}),
+    ("Зміни дату на 20 січня 2027 року", {"date": "20 січня 2027 року"}),
     ("Телефон замовника 0990000003", {"customer_phone_number": "0990000003"}),
     ("Зміни ПІБ виконавця на Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
     ("ПІБ виконавця: Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
@@ -111,5 +112,48 @@ def test_review_asks_whose_data_it_is():
     assert "замовника чи виконавця" in demo.review("Телефон 0990000003", ALL)["message"]
 
 
-def test_field_of_an_own_template_takes_the_whole_answer():
-    assert demo.extract(" 5000 грн ", ["sum"]) == {"sum": "5000 грн"}
+def test_question_does_not_change_or_confirm_anything():
+    for text in ("Можна змінити місто?", "Все вірно?"):
+        assert demo.review(text, ALL)["action"] == "chat"
+
+
+# Власний шаблон: сторони звуться інакше, а одна назва (city) збігається з вбудованим шаблоном
+OWN = ["landlord_full_name", "tenant_full_name", "tenant_iban", "sum", "total_sum", "city", "сума_на_руки"]
+
+
+@pytest.mark.parametrize("text, field", [
+    (" 5000 грн ", "sum"),
+    ("Петренко Петро та Іваненко Іван", "customer_full_name"),
+    ("DE00 0000", "customer_iban_eur"),
+])
+def test_field_of_an_own_template_takes_the_whole_answer(text, field):
+    assert demo.extract(text, [field]) == {field: text.strip()}
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("Зміни sum на 700", {"sum": "700"}),
+    ("Зміни sum з 500 на 700", {"sum": "700"}),
+    ("sum: 700", {"sum": "700"}),
+    ("Зміни total_sum на -5", {"total_sum": "-5"}),
+    ("Зміни Tenant Full Name на Петренко Петро", {"tenant_full_name": "Петренко Петро"}),
+    ("landlord_full_name: ТОВ Дім на розі, sum", {"landlord_full_name": "ТОВ Дім на розі, sum"}),
+    ("Зміни tenant iban на DE00", {"tenant_iban": "DE00"}),
+    ("Зміни сума на руки на 700", {"сума_на_руки": "700"}),
+    ("Зміни city на Одеса", {"city": "Одеса"}),
+    ("Зміни місто на Одеса", {"city": "Одеса"}),
+])
+def test_review_changes_a_field_of_an_own_template_by_its_name(text, fields):
+    reply = demo.review(text, OWN)
+    assert (reply["action"], reply.get("fields")) == ("update", fields)
+
+
+@pytest.mark.parametrize("text", ["Зміни ПІБ орендаря на Петренко Петро", "Зміни IBAN на DE00", "ПІБ: Так Ольга", "Зміни sum", "Зміни sum на", "привіт"])
+def test_review_names_the_fields_of_an_own_template_when_unsure(text):
+    reply = demo.review(text, OWN)
+    assert reply["action"] == "chat" and "landlord full name, tenant full name, tenant iban, sum" in reply["message"]
+
+
+def test_review_does_not_give_the_answer_to_the_wrong_party():
+    fields = ["customer_iban", "performer_full_name"]
+    assert demo.review(f"Зміни IBAN виконавця на {IBAN}3", fields)["action"] == "chat"
+    assert demo.review(f"Зміни IBAN замовника на {IBAN}3", fields)["fields"] == {"customer_iban": f"{IBAN}3"}

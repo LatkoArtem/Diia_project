@@ -5,7 +5,7 @@
 """
 import re
 
-import field_metadata
+from field_metadata import FIELD_METADATA
 
 MONTHS = "січ|лют|бер|кві|тра|чер|лип|сер|вер|жов|лис|гру"
 DATE = rf"\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{4}}|\d{{1,2}}\s+(?:{MONTHS})[а-яіїєґ]*\s+\d{{4}}(?:\s+року|\s*р\.)?"
@@ -36,6 +36,7 @@ KEYWORDS = [
     (r"\bдат", "date"),
 ]
 CONFIRM = r"генеруй|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
+CHANGE = r"\b(?:змін|замін|виправ|онов|постав)\w*"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
 FILLER = r"^(?:(?:піб|поштова|адреса|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
 
@@ -46,7 +47,9 @@ def _clean(text):
 
 
 def _party(text):
-    return "customer" if text.lower().startswith(("customer", "замовни")) or text.endswith("_customer") else "performer"
+    """Про чиї дані слово або назва поля: customer, performer чи None, якщо сторони не названо."""
+    named = re.search(r"(customer|замовни)|performer|виконав", text, re.I)
+    return named and ("customer" if named[1] else "performer")
 
 
 def _split(kind, text):
@@ -79,11 +82,11 @@ def _extract_parties(kind, text, fields, filled):
 
 def extract(text: str, fields: list[str], filled=()) -> dict:
     """Значення для полів fields, які вдалося впевнено знайти в тексті."""
-    for _, kind in KEYWORDS:
-        if fields and all(kind in f and re.search("customer|performer", f) for f in fields):
-            return _extract_parties(kind, text, fields, filled)
-    if len(fields) == 1 and fields[0] not in field_metadata.FIELD_METADATA:
+    if len(fields) == 1 and fields[0] not in FIELD_METADATA:
         return {fields[0]: text.strip()}  # поле власного шаблону: одне запитання, одна відповідь
+    for _, kind in KEYWORDS:
+        if fields and all(kind in f and _party(f) for f in fields):
+            return _extract_parties(kind, text, fields, filled)
 
     found, rest = {}, text
 
@@ -114,9 +117,9 @@ def extract(text: str, fields: list[str], filled=()) -> dict:
 
 
 def _ask_again(fields):
-    examples = "; ".join(field_metadata.FIELD_METADATA.get(f, {}).get("example", f) for f in fields)
-    return {"action": "chat", "message": f"Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
-                                         f"Наприклад: {examples}"}
+    examples = "; ".join(FIELD_METADATA[f]["example"] for f in fields if f in FIELD_METADATA)
+    return {"action": "chat", "message": "Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
+                                         + (f"Наприклад: {examples}" if examples else "Напишіть лише значення, без запитань.")}
 
 
 def collect(text: str, fields: list[str], filled) -> dict:
@@ -124,27 +127,60 @@ def collect(text: str, fields: list[str], filled) -> dict:
     return {"action": "extract", "fields": found} if found else _ask_again(fields)
 
 
+def _review_help(all_fields):
+    if set(all_fields) == set(FIELD_METADATA):
+        how = "вкажіть, що змінити. Наприклад: «Зміни дату на 20 січня 2027 року» або «Телефон замовника +380 00 000 00 03»."
+    else:  # у власному шаблоні поля відомі лише за назвами
+        how = "«Зміни <назва поля> на <нове значення>». Назви полів: " + ", ".join(f.replace("_", " ") for f in all_fields) + "."
+    return {"action": "chat", "message": f"Напишіть «Генеруй» або {how}"}
+
+
+def _named_field(text, all_fields):
+    """
+    Поле, назване так, як у шаблоні («total_sum» або «total sum»), і значення після назви.
+    Якщо підходить кілька, беремо назву, що починається раніше, а з них найдовшу.
+    """
+    names = {f: r"[\s_]+".join(map(re.escape, re.split(r"[\s_]+", f))) for f in all_fields}
+    matches = [(m.start(), -m.end(), f) for f, name in names.items() if (m := re.search(rf"(?<!\w){name}(?!\w)", text, re.I))]
+    if not matches:
+        return None, None
+    start, end, field = min(matches)
+    before, after = text[:start], text[-end:]
+    if re.search(r"\sна\s", before):  # це вже частина нового значення іншого поля
+        return None, None
+    # «Зміни sum з 500 на 700» або коротко: «sum 700», «sum: 700»
+    skipped = r"[^:]*?" if re.search(CHANGE, before, re.I) else ""
+    return field, re.match(rf"(?:{skipped}\s+на(?:\s|$)|[\s:=—–-]*)(.*)", after, re.I | re.S)[1].strip()
+
+
 def review(text: str, all_fields: list[str]) -> dict:
     """Фінальна перевірка: підтвердження або зміна одного поля."""
-    kind = next((kind for pattern, kind in KEYWORDS if re.search(pattern, text, re.I)), None)
-    fields = [f for f in all_fields if kind and (f == kind or (kind != "date" and kind in f))]
-    if not fields:
-        if re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I):
+    if "?" in text:
+        return _review_help(all_fields)
+    field, value = _named_field(text, all_fields)
+    if not field:
+        # За українськими словами впізнаємо лише поля, описані у FIELD_METADATA. Чуже поле
+        # з власного шаблону вгадувати не можна: «ПІБ» може бути ім'ям будь-якої зі сторін.
+        kind = next((kind for pattern, kind in KEYWORDS if re.search(pattern, text, re.I)), None)
+        parties = {_party(m[0]) for m in re.finditer(PARTY, text, re.I)}
+        fields = [f for f in all_fields if kind and f in FIELD_METADATA and (f == kind or (kind != "date" and kind in f))
+                  and (not parties or _party(f) in parties | {None})]
+        if not kind and re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I):
             return {"action": "generate", "message": "Чудово! Генерую документ..."}
-        return {"action": "chat", "message": "Напишіть «Генеруй» або вкажіть, що змінити. Наприклад: "
-                                             "«Зміни місто на Одеса» або «Телефон замовника +380 00 000 00 03»."}
-    if len(fields) > 1:
-        labels = {_party(m[0]) for m in re.finditer(PARTY, text, re.I)}
-        fields = [f for f in fields if _party(f) in labels]
-        if len(fields) != 1:
+        if not fields:
+            return _review_help(all_fields)
+        if len(fields) > 1:
             return {"action": "chat", "message": "Уточніть, будь ласка: дані замовника чи виконавця?"}
 
-    value = re.split(r"\sна\s", text, maxsplit=1)[-1]
-    if value == text:  # без «на»: прибираємо дієслово й назву поля
-        value = re.sub(r"^\s*(?:змін|замін|виправ|онов|постав)\w*\s+", "", text, flags=re.I)
-        value = re.sub(PARTY, "", value, flags=re.I)
-    found = extract(value, fields)
+        field, value = fields[0], re.split(r"\sна\s", text, maxsplit=1)[-1]
+        if value == text:  # без «на»: прибираємо дієслово й назву поля
+            value = re.sub(rf"^\s*{CHANGE}\s+", "", text, flags=re.I)
+            value = re.sub(PARTY, "", value, flags=re.I)
+
+    if not value:
+        return _review_help(all_fields)
+    found = extract(value, [field])
     if not found:
-        return _ask_again(fields)
-    label = field_metadata.FIELD_METADATA[fields[0]]["description"]
+        return _ask_again([field])
+    label = FIELD_METADATA[field]["description"] if field in FIELD_METADATA else field.replace("_", " ")
     return {"action": "update", "fields": found, "message": f"Змінюю: {label}."}

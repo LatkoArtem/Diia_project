@@ -46,13 +46,13 @@ def test_demo_dialogue_from_greeting_to_docx(client, session):
     summary = client.get(f"{url}/formatted_summary").json()["summary"]
     assert summary.index("**Львів**") < summary.index("**15.01.2027**") < summary.index("**+380000000002**")
 
-    reply = say(client, session, "Зміни місто на Одеса")
+    reply = say(client, session, "Зміни дату на 20 січня 2027 року")
     assert reply["action"] == "update"
     assert save(client, session, reply["fields"]).status_code == 200
     assert say(client, session, "Генеруй")["action"] == "generate"
 
     text = document_text(client.post(f"{url}/generate"))
-    assert "м. Одеса" in text and "Львів, вул. Вигадана, 1" in text
+    assert "м. Львів" in text and "20 січня 2027 року" in text and "15.01.2027" not in text
     assert "Приватне підприємство „Вигадана Ромашка” в особі директора Іваненка Івана Івановича" in text
     assert "Виконавець Петренко Петро Петрович" in text
     assert "до 10 числа місяця" in text and "протягом 1 року." in text
@@ -105,7 +105,7 @@ def test_only_listed_origins_get_cors_headers(client):
     assert "access-control-allow-origin" not in client.get("/config", headers={"Origin": "https://example.com"}).headers
 
 
-def test_own_template_asks_one_question_per_field(client, tmp_path, monkeypatch):
+def test_own_template_from_questions_to_docx(client, tmp_path, monkeypatch):
     doc = Document()
     doc.add_paragraph("Я, {{DIRECTOR_NAME}}, отримав {{sum}} грн.")
     doc.save(tmp_path / "receipt.docx")
@@ -117,8 +117,11 @@ def test_own_template_asks_one_question_per_field(client, tmp_path, monkeypatch)
             assert [g["fields"] for g in session["field_groups"]] == [["director_name"], ["sum"]]
             for group, answer in zip(session["field_groups"], ("Петренко Петро", "5 000")):
                 save(client, session, say(client, session, answer, group)["fields"])
+            assert "director name, sum" in say(client, session, "Зміни ПІБ на Іваненко Іван")["message"]
+            save(client, session, say(client, session, "Зміни sum на 700")["fields"])
+            assert say(client, session, "Генеруй")["action"] == "generate"
             text = document_text(client.post(f"/session/{session['session_id']}/generate"))
-            assert text == "Я, Петренко Петро, отримав 5 000 грн."
+            assert text == "Я, Петренко Петро, отримав 700 грн."
         finally:
             db.query(models.ContractTemplate).filter_by(code="receipt").delete()
             db.commit()
