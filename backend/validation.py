@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, AfterValidator, ValidationError, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from typing_extensions import Annotated
 from typing import Dict, Type
 import re
@@ -19,8 +19,8 @@ def validate_pib_soft(v: str) -> str:
     if len(parts) < 2:
         raise ValueError("Введіть Прізвище та Ім'я (мінімум 2 слова).")
 
-    # Авто-виправлення: робимо кожне слово з великої літери
-    return v.title()
+    # Авто-виправлення: кожне слово з великої літери. str.title() тут не підходить: "дем'яненко" стане "Дем'Яненко"
+    return re.sub(r'(^|[\s-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
 
 def validate_city_soft(v: str) -> str:
     """
@@ -35,6 +35,13 @@ def validate_city_soft(v: str) -> str:
     if len(v) > 0:
         v = v[0].upper() + v[1:]
 
+    return v
+
+def validate_enterprise(v: str) -> str:
+    # Лапки вже є в шаблоні: Приватне підприємство „{{enterprise}}”
+    v = v.strip(' «»„“”"\'')
+    if len(v) < 2:
+        raise ValueError("Вкажіть назву підприємства.")
     return v
 
 def validate_address_simple(v: str) -> str:
@@ -98,6 +105,7 @@ def validate_ua_phone(v: str | int) -> str:
 
 SoftPIB = Annotated[str, AfterValidator(validate_pib_soft)]
 SoftCity = Annotated[str, AfterValidator(validate_city_soft)]
+EnterpriseName = Annotated[str, AfterValidator(validate_enterprise)]
 SimpleAddress = Annotated[str, AfterValidator(validate_address_simple)]
 UaPhoneType = Annotated[str, AfterValidator(validate_ua_phone)]
 ValidOrganizationCode = Annotated[str, AfterValidator(validate_edrpou_tin_checksum)]
@@ -106,10 +114,13 @@ SimpleIban = Annotated[str, AfterValidator(validate_iban_simple)]
 # --- 3. СХЕМА ДОГОВОРУ ---
 
 class NadannyaPoslugSchema(BaseModel):
+    # Поля перевіряються по одному, у міру того як їх вводять
+    model_config = ConfigDict(validate_assignment=True)
+
     # Основні поля
     city: SoftCity = Field(description="Місто укладання")
-    # Прибрали pattern і validator для лапок. Тепер приймає будь-який текст > 2 символів.
-    enterprise: str = Field(min_length=2, description="Назва підприємства")
+    enterprise: EnterpriseName = Field(description="Назва підприємства")
+    date: str = Field(description="Дата укладення")
 
     # Учасники
     full_name_customer: SoftPIB = Field(description="ПІБ Замовника")
@@ -120,9 +131,8 @@ class NadannyaPoslugSchema(BaseModel):
     performer_phone_number: UaPhoneType
 
     # Реквізити
-    customer_edrpou: ValidOrganizationCode = Field(alias="customer_unified_state_register_of_organizations")
-    performer_edrpou: ValidOrganizationCode = Field(alias="performer_unified_state_register_of_organizations")
-
+    customer_edrpou: ValidOrganizationCode
+    performer_edrpou: ValidOrganizationCode
     customer_iban: SimpleIban
     performer_iban: SimpleIban
 
@@ -130,67 +140,59 @@ class NadannyaPoslugSchema(BaseModel):
     customer_postal_address_and_zip_code: SimpleAddress = Field(description="Адреса Замовника")
     performer_postal_address_and_zip_code: SimpleAddress = Field(description="Адреса Виконавця")
 
-    # Умови договору (числа)
-    # Зробили Union[int, str], щоб якщо AI поверне "15", воно схавало
-    date_act_signed: int | str = Field(description="День підписання акту")
-    money_transfer_deadline: int | str = Field(description="Днів на оплату")
-    contract_validity_period: str = Field(min_length=1, description="Строк дії договору")
+    # Умови договору
+    date_act_signed: int = Field(description="День підписання акту")
+    money_transfer_deadline: int = Field(description="Днів на оплату")
+    contract_validity_period: str = Field(description="Строк дії договору")
 
-    # Валідатор для чисел, який перетворює "5 днів" -> 5
     @field_validator('date_act_signed', 'money_transfer_deadline', mode='before')
     @classmethod
     def parse_int_flexible(cls, v):
-        if isinstance(v, int): return v
-        # Якщо прийшов рядок "до 5 числа", витягуємо цифру
-        digits = re.findall(r'\d+', str(v))
-        if digits:
-            return int(digits[0])
-        return v
+        """"до 5 числа" -> 5, "10 днів" -> 10"""
+        digits = re.search(r'\d+', str(v))
+        if not digits or int(digits[0]) == 0:
+            raise ValueError('Вкажіть число.')
+        return int(digits[0])
 
-    class Config:
-        extra = "ignore"
-        populate_by_name = True # Дозволяє використовувати і аліаси, і реальні назви
+    @field_validator('date_act_signed')
+    @classmethod
+    def check_day_of_month(cls, v):
+        if v > 31:
+            raise ValueError('Число місяця має бути від 1 до 31.')
+        return v
 
 # --- 4. РЕЄСТР ШАБЛОНІВ ---
 
 TEMPLATE_REGISTRY: Dict[str, Type[BaseModel]] = {
     "nadannya_poslug": NadannyaPoslugSchema,
-    "Надання_послуг": NadannyaPoslugSchema,
 }
 
 # --- 5. ГОЛОВНА ФУНКЦІЯ ВАЛІДАЦІЇ ---
 
-def validate_session_answers(template_code: str, answers: dict):
+def clean_text(v) -> str:
+    """Прибирає зайві пробіли та керівні символи, які не можна записати в DOCX."""
+    return " ".join("".join(c for c in str(v) if c.isprintable() or c.isspace()).split())
+
+def normalize_answers(template_code: str, answers: dict) -> tuple[dict, list[dict]]:
+    """
+    Перевіряє кожне поле окремо. Повертає виправлені значення, готові до запису
+    в договір, і список помилок. Порожні значення пропускає.
+    """
     schema_class = TEMPLATE_REGISTRY.get(template_code)
-    if not schema_class:
-        return True, []
+    draft = schema_class.model_construct() if schema_class else None
+    clean, errors = {}, []
 
-    errors_list = []
-
-    try:
-        schema_class(**answers)
-        return True, []
-    except ValidationError as e:
-        for err in e.errors():
-            error_field = str(err['loc'][0]) if err['loc'] else None
-
-            # Ігноруємо, якщо поле не заповнювали
-            if error_field and error_field not in answers:
+    for field, value in answers.items():
+        value = "" if value is None else clean_text(value)
+        if not value:
+            continue
+        if schema_class and field in schema_class.model_fields:
+            try:
+                setattr(draft, field, value)
+                value = getattr(draft, field)
+            except ValidationError as e:
+                errors.append({"field": field, "message": e.errors()[0]["msg"].replace("Value error, ", "")})
                 continue
+        clean[field] = value
 
-            # Ігноруємо "Field required", якщо поле пусте в даних (але є ключем)
-            # Це дозволяє пропускати пусті поля без криків
-            if err['type'] == 'missing':
-                continue
-
-            msg = err['msg']
-            msg = msg.replace("Value error, ", "")
-            msg = msg.replace("String should have at least", "Мінімальна довжина:")
-
-            if error_field:
-                errors_list.append({"field": error_field, "message": msg})
-
-    if len(errors_list) > 0:
-        return False, errors_list
-
-    return True, []
+    return clean, errors
