@@ -54,7 +54,7 @@ The answers stay in the SQLite file on the server. With a key they also go to th
 
 ## Run it
 
-You need Python 3.12 and Node 20.19 or newer. Start the server:
+You need Python 3.12, and Node 22.12 or newer. Start the server:
 
 ```bash
 git clone https://github.com/LatkoArtem/Diia_project
