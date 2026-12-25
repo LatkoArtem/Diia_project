@@ -12,7 +12,7 @@ It runs without a key in a demo mode, where simple rules read the answers instea
 <img src="assets/screens/dialogue.webp" alt="Chat in Ukrainian: the assistant asks for the city, the company and the date, then for the names of both sides, and saves each answer. A yellow bar says that this is the demo mode" width="100%">
 
 > [!IMPORTANT]
-> This is a personal project. It has no connection to Diia, the Ukrainian government app and portal, despite the name of the repository. It does not give legal advice: show the document to a lawyer before you sign it.
+> This project has no connection to Diia, the Ukrainian government app and portal, despite the name of the repository. It does not give legal advice: show the document to a lawyer before you sign it.
 
 <img src="assets/divider.webp" alt="" width="100%">
 
