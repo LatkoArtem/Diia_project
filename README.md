@@ -5,11 +5,11 @@
 </picture>
 </p>
 
-Builds a contract through a chat and fills a Word template. It is for people who need a standard contract and would rather answer questions than edit a form. The interface and the contract are in Ukrainian.
+Fills a contract for legal services through a chat. A language model reads the answers, the server checks them and puts them into a Word template. It is for people who would rather answer questions than edit a form. The interface and the contract are in Ukrainian.
 
-It runs without a key in a demo mode, where simple rules read the answers instead of a language model.
+Without an API key it runs in demo mode, where simple rules read the answers instead of the model.
 
-<img src="assets/screens/dialogue.webp" alt="Chat in Ukrainian: the assistant asks for the city, the company and the date, then for the names of both sides, and saves each answer. A yellow bar says that this is the demo mode" width="100%">
+<img src="assets/screens/dialogue.webp" alt="Chat in Ukrainian: the assistant asks for the city, the company and the date, then for the names of both sides, and saves each answer. A yellow bar says that this is demo mode" width="100%">
 
 > [!IMPORTANT]
 > This project has no connection to Diia, the Ukrainian government app and portal, despite the name of the repository. It does not give legal advice: show the document to a lawyer before you sign it.
@@ -20,13 +20,13 @@ It runs without a key in a demo mode, where simple rules read the answers instea
 
 - Answer questions in groups, for example both phone numbers in one message. The app asks again for what is missing.
 - See a mistake at once: a company code with 7 digits or an IBAN of the wrong length is not saved, and the chat says why.
-- Check all 16 fields before the document is made and change any of them with a sentence like "Зміни місто на Одеса" (change the city to Odesa).
+- Check all 16 fields before the document is made and change any of them with a sentence like "Зміни дату на 20 січня 2027 року" (change the date to 20 January 2027).
 - Download a DOCX. Only the placeholders change, and the text around them keeps its formatting.
-- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field.
+- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. To change such a field in demo mode, use its name from the template: "Зміни sum на 700" (change sum to 700).
 
-<img src="assets/screens/review.webp" alt="The user asks to change the city to Odesa, and the assistant shows the full list of fields with the new city" width="100%">
+<img src="assets/screens/review.webp" alt="The user asks to change the date to 20 January 2027, and the assistant shows the full list of fields with the new date" width="100%">
 
-The finished document, drawn in a browser from the downloaded DOCX. All names, codes and accounts are invented.
+The finished document: the downloaded DOCX rendered in a browser. All names, codes and accounts are invented.
 
 <img src="assets/screens/document.webp" alt="First page of the contract in Ukrainian: city, date, both sides, subject and payment terms, with the answers in place of the placeholders" width="100%">
 
@@ -50,7 +50,7 @@ flowchart LR
 | Document | python-docx | `backend/services.py` |
 | Data | SQLite, SQLAlchemy | `backend/models.py` |
 
-The answers stay in the SQLite file on the server. With a key they also go to the model provider you chose. In the demo mode they are not sent anywhere.
+The answers stay in the SQLite file on the server. With a key they also go to the model provider you chose. In demo mode they are not sent anywhere.
 
 ## Run it
 
@@ -73,7 +73,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. In the demo mode the button "Приклад" ("Example") types an invented answer for you.
+Open http://localhost:5173. In demo mode the button "Приклад" ("Example") types an invented answer for you.
 
 To use a model, copy `.env.example` to `.env`, set `LLM_API_KEY` and restart the server. `LLM_BASE_URL` and `LLM_MODEL` choose another provider and model. The same file explains the other variables: `DATABASE_FILE`, `CORS_ORIGINS` and `VITE_API_URL`.
 
@@ -95,9 +95,10 @@ What was checked and how:
 
 ## What it does not do yet
 
+- The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
-- The demo mode understands short answers only. It does not answer questions and does not change the grammatical case of a name.
+- Demo mode understands short answers only. It does not answer questions and does not change the grammatical case of a name.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
 
-An [early version on video](https://youtu.be/XLWUxPAxrvM), under the old name.
+This [video](https://youtu.be/XLWUxPAxrvM) shows an early version, when the project was called Diia.Contract.
