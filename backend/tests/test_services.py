@@ -1,0 +1,77 @@
+import io
+
+import pytest
+from docx import Document
+
+import field_groups
+import services
+
+TEMPLATE = services.TEMPLATES_DIR / "nadannya_poslug.docx"
+FIELDS = field_groups.get_all_required_fields("nadannya_poslug")
+ANSWERS = {field: f"<{field}>" for field in FIELDS}
+
+
+def build(template, answers):
+    out = io.BytesIO()
+    services.generate_contract_docx(template, answers, out)
+    return Document(out)
+
+
+def text_of(doc):
+    return "\n".join(p.text for p in services.iter_paragraphs(doc))
+
+
+def test_template_and_dialogue_ask_for_the_same_fields():
+    assert sorted(services.find_placeholders(Document(TEMPLATE))) == sorted(FIELDS)
+
+
+def test_every_field_gets_into_the_document():
+    text = text_of(build(TEMPLATE, ANSWERS))
+    assert [f for f in FIELDS if f"<{f}>" not in text] == []
+    assert "{{" not in text and "}}" not in text
+
+
+def formatted_letters(doc):
+    return [(c, bool(r.bold), r.font.size, r.font.name) for p in services.iter_paragraphs(doc) for r in p.runs for c in r.text]
+
+
+def test_text_outside_placeholders_keeps_its_formatting():
+    before = formatted_letters(Document(TEMPLATE))
+    text = "".join(c[0] for c in before)
+    placeholders = {i for m in services.PLACEHOLDER.finditer(text) for i in range(*m.span())}
+    marker = "\u2063"  # невидимий символ, якого в шаблоні немає
+    after = formatted_letters(build(TEMPLATE, {f: marker for f in FIELDS}))
+    assert [c for c in after if c[0] != marker] == [c for i, c in enumerate(before) if i not in placeholders]
+
+
+def test_bold_label_does_not_make_the_whole_paragraph_bold():
+    doc = build(TEMPLATE, ANSWERS)
+    paragraph = next(p for p in doc.paragraphs if "<full_name_performer>" in p.text)
+    bold = {run.text: bool(run.bold) for run in paragraph.runs if run.text}
+    assert bold == {"Виконавець ": True, "<full_name_performer>": False}
+
+
+def test_missing_answers_stop_generation():
+    answers = dict(ANSWERS, city=" ")
+    del answers["performer_iban"]
+    with pytest.raises(services.MissingFields) as error:
+        build(TEMPLATE, answers)
+    assert error.value.fields == ["city", "performer_iban"]
+
+
+def test_placeholders_in_tables_headers_and_upper_case(tmp_path):
+    doc = Document()
+    doc.add_paragraph("A {{ DIRECTOR_NAME }} і ще раз {{director_name}}")
+    inner = doc.add_table(1, 1).cell(0, 0).add_table(1, 1)
+    inner.cell(0, 0).text = "{{sum}}"
+    doc.sections[0].header.paragraphs[0].text = "{{city}}"
+    path = tmp_path / "own.docx"
+    doc.save(path)
+    assert sorted(services.find_placeholders(Document(path))) == ["city", "director_name", "sum"]
+    text = text_of(build(path, {"director_name": "Б", "sum": 5, "city": "Львів"}))
+    assert "A Б і ще раз Б" in text and "5" in text and "Львів" in text and "{{" not in text
+
+
+def test_document_does_not_carry_the_name_of_the_template_author():
+    props = build(TEMPLATE, ANSWERS).core_properties
+    assert (props.author, props.last_modified_by) == ("", "")
