@@ -72,6 +72,16 @@ def test_placeholders_in_tables_headers_and_upper_case(tmp_path):
     assert "A Б і ще раз Б" in text and "5" in text and "Львів" in text and "{{" not in text
 
 
-def test_document_does_not_carry_the_name_of_the_template_author():
-    props = build(TEMPLATE, ANSWERS).core_properties
+def test_document_does_not_carry_traces_of_the_template_author():
+    for doc in (Document(TEMPLATE), build(TEMPLATE, ANSWERS)):
+        assert (doc.core_properties.author, doc.core_properties.last_modified_by) == ("", "")
+        app = next(part for part in doc.part.package.iter_parts() if part.partname == "/docProps/app.xml")
+        assert b"<Company>" not in app.blob
+
+
+def test_author_of_an_own_template_is_not_named_in_the_document(tmp_path):
+    doc = Document()
+    doc.core_properties.author = doc.core_properties.last_modified_by = "Автор"
+    doc.save(tmp_path / "own.docx")
+    props = build(tmp_path / "own.docx", {}).core_properties
     assert (props.author, props.last_modified_by) == ("", "")
