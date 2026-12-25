@@ -60,7 +60,7 @@ You need Python 3.12 and Node 20.19 or newer. Start the server:
 git clone https://github.com/LatkoArtem/Diia_project
 cd Diia_project
 python -m venv .venv
-source .venv/bin/activate  # Windows: source .venv/Scripts/activate in Git Bash, .venv\Scripts\activate in cmd
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r backend/requirements.txt
 uvicorn main:app --app-dir backend --port 8000
 ```
@@ -95,9 +95,9 @@ What was checked and how:
 
 ## What it does not do yet
 
-- There is one template in the box, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
+- There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
 - The demo mode understands short answers only. It does not answer questions and does not change the grammatical case of a name.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
 
-An [early version on video](https://youtu.be/XLWUxPAxrvM), in Ukrainian, with the old name and design.
+An [early version on video](https://youtu.be/XLWUxPAxrvM), under the old name.
