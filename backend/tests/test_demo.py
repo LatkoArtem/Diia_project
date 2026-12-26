@@ -30,6 +30,12 @@ def test_date_in_words():
     assert collect("basic_info", "15 січня 2027 року")["date"] == "15 січня 2027 року"
 
 
+@pytest.mark.parametrize("text", ["99.99.2027", "115.01.2027", "15.01.20277", "115 січня 2027"])
+def test_wrong_date_is_not_cut_to_a_plausible_one(text):
+    """Значення йде далі як є, а чому воно хибне, пояснює validation.py."""
+    assert demo.review(f"Зміни дату на {text}", ALL)["fields"] == {"date": text}
+
+
 CUSTOMER, PERFORMER = "Іваненка Івана Івановича", "Петренко Петро Петрович"
 
 

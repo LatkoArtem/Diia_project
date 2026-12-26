@@ -16,6 +16,11 @@ from validation import normalize_answers
     ("date_act_signed", "до 5 числа", 5),
     ("money_transfer_deadline", "10 днів", 10),
     ("contract_validity_period", "1\n року\x00", "1 року"),
+    ("date", "29.02.2028", "29.02.2028"),
+    ("date", "1/9/2027", "1/9/2027"),
+    ("date", "20 січня 2027 року", "20 січня 2027 року"),
+    ("date", "«5» Листопада 2027 р.", "«5» Листопада 2027 р."),
+    ("date", "2027-01-15", "15.01.2027"),
 ])
 def test_value_is_normalized(field, raw, saved):
     assert normalize_answers("nadannya_poslug", {field: raw}) == ({field: saved}, [])
@@ -31,6 +36,12 @@ def test_value_is_normalized(field, raw, saved):
     ("date_act_signed", "45", "від 1 до 31"),
     ("money_transfer_deadline", "колись", "Вкажіть число"),
     ("enterprise", "«»", "назву підприємства"),
+    ("date", "99.99.2027", "немає в календарі"),
+    ("date", "29.02.2027", "немає в календарі"),
+    ("date", "31 червня 2027 року", "немає в календарі"),
+    ("date", "15 бананів 2027", "немає в календарі"),
+    ("date", "15.01.27", "наприклад 15.01.2027"),
+    ("date", "колись", "наприклад 15.01.2027"),
 ])
 def test_wrong_value_is_rejected(field, raw, message):
     clean, errors = normalize_answers("nadannya_poslug", {field: raw, "city": "Львів"})

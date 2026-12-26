@@ -1,7 +1,10 @@
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from typing_extensions import Annotated
 from typing import Dict, Type
+import datetime
 import re
+
+MONTHS = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру")
 
 # --- 1. М'ЯКІ ВАЛІДАТОРИ (Виправляють, а не сварять) ---
 
@@ -48,6 +51,19 @@ def validate_address_simple(v: str) -> str:
     v = v.strip()
     if len(v) < 3:
         raise ValueError("Адреса занадто коротка.")
+    return v
+
+def validate_date(v: str) -> str:
+    """Дата цифрами або словами, яка є в календарі. Зберігається так, як її написав користувач."""
+    v = re.sub(r'^(\d{4})-(\d{2})-(\d{2})$', r'\3.\2.\1', v)  # так дату може повернути мовна модель
+    m = re.fullmatch(r'[«„“"]?(\d{1,2})[»”“"]?(?:[./-](\d{1,2})[./-]|\s+([а-яіїєґ]+)\s+)(\d{4})(?:\s*р(?:оку|\.)?)?', v, re.I)
+    if not m:
+        raise ValueError("Вкажіть дату, наприклад 15.01.2027 або 15 січня 2027 року.")
+    day, month, word, year = m.groups()
+    try:
+        datetime.date(int(year), int(month or MONTHS.index(word[:3].lower()) + 1), int(day))
+    except ValueError:  # немає такого дня або такого місяця
+        raise ValueError(f"Дати «{v}» немає в календарі.")
     return v
 
 def validate_edrpou_tin_checksum(v: str | int) -> str:
@@ -106,6 +122,7 @@ def validate_ua_phone(v: str | int) -> str:
 SoftPIB = Annotated[str, AfterValidator(validate_pib_soft)]
 SoftCity = Annotated[str, AfterValidator(validate_city_soft)]
 EnterpriseName = Annotated[str, AfterValidator(validate_enterprise)]
+ContractDate = Annotated[str, AfterValidator(validate_date)]
 SimpleAddress = Annotated[str, AfterValidator(validate_address_simple)]
 UaPhoneType = Annotated[str, AfterValidator(validate_ua_phone)]
 ValidOrganizationCode = Annotated[str, AfterValidator(validate_edrpou_tin_checksum)]
@@ -120,7 +137,7 @@ class NadannyaPoslugSchema(BaseModel):
     # Основні поля
     city: SoftCity = Field(description="Місто укладання")
     enterprise: EnterpriseName = Field(description="Назва підприємства")
-    date: str = Field(description="Дата укладення")
+    date: ContractDate = Field(description="Дата укладення")
 
     # Учасники
     full_name_customer: SoftPIB = Field(description="ПІБ Замовника")
