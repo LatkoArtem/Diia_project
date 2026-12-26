@@ -97,6 +97,50 @@ def test_question_is_not_taken_for_an_answer():
     assert demo.collect("а як це писати?", GROUPS["names"]["fields"], ())["action"] == "chat"
 
 
+@pytest.mark.parametrize("text", [
+    "Зміни місто на Одеса", "Зміни місто з Київ на Одеса", "Зміни адресу на вул. Нова, 3, Одеса", "напишу пізніше", "Я хочу скласти договір",
+    "я помилився", "давай далі", "далі", "не те місто, треба Одеса", "Київ, напишу пізніше", "місто напишу пізніше",
+])
+@pytest.mark.parametrize("group", GROUPS)
+def test_phrase_is_not_saved_as_an_answer(group, text):
+    reply = demo.collect(text, GROUPS[group]["fields"], ())
+    assert reply["action"] == "chat" and "на останньому кроці" in reply["message"]
+
+
+@pytest.mark.parametrize("group, text", [
+    ("basic_info", "0990000003"),
+    ("names", "20 січня 2027 року"),
+    ("names", "Я Петренко Петро Петрович"),
+    ("company_ids", "код 00000001, телефон 0990000003"),
+    ("addresses", "м. Львів, вул. Вигадана"),
+])
+def test_value_that_does_not_look_like_the_field_is_asked_again(group, text):
+    assert collect(group, text) == {}
+
+
+def test_everything_in_one_message_fills_only_the_fields_that_are_asked():
+    text = "Місто: Львів, підприємство: Калина, дата: 15.01.2027, телефон замовника: 0990000001, адреса замовника: 00001, м. Київ, вул. Нова, 1"
+    assert collect("basic_info", text) == {"city": "Львів", "enterprise": "Калина", "date": "15.01.2027"}
+    assert collect("basic_info", "місто Львів, телефон 0990000001") == {"city": "Львів"}
+
+
+@pytest.mark.parametrize("group, text, values", [
+    ("basic_info", "Дніпро, Телефонна Компанія, 15.01.2027", ["Дніпро", "Телефонна Компанія", "15.01.2027"]),
+    ("basic_info", "Хотів, Зміна, 15.01.2027", ["Хотів", "Зміна", "15.01.2027"]),
+    ("basic_info", "Львів, «Не просто кава», 15.01.2027", ["Львів", "Не просто кава", "15.01.2027"]),
+    ("basic_info", "підприємство На розі, Львів, 15.01.2027", ["Львів", "На розі", "15.01.2027"]),
+    ("names", "Осіпніков Я. П., Поставний Петро", ["Осіпніков Я. П.", "Поставний Петро"]),
+    ("phones", "номер телефону підприємства 0990000001", ["0990000001"]),
+    ("company_ids", "Номери: 00000001, 00000002", ["00000001", "00000002"]),
+    ("banking", f"номер рахунку підприємства {IBAN}1", [f"{IBAN}1"]),
+    ("addresses", "79000, місто Львів, вул. Договірна, будинок номер 5", ["79000, місто Львів, вул. Договірна, будинок номер 5"]),
+    ("terms", "потрібно 5 днів на рахунок з дати акту, акт до 10 числа, 1 рік", ["10", "5", "1 року"]),
+    ("terms", "10, розрахунок 5, 1 рік", ["10", "5", "1 року"]),
+])
+def test_ordinary_answer_with_a_similar_word_is_still_accepted(group, text, values):
+    assert collect(group, text) == dict(zip(GROUPS[group]["fields"], values))
+
+
 def test_one_answer_goes_to_the_field_that_is_still_empty():
     assert collect("phones", "0990000001") == {"customer_phone_number": "0990000001"}
     assert collect("phones", "0990000002", {"customer_phone_number"}) == {"performer_phone_number": "0990000002"}
@@ -231,11 +275,22 @@ def test_every_field_can_be_changed_by_its_name_from_the_summary(field):
         assert demo.review(text, ALL)["action"] == "chat", text
 
 
+@pytest.mark.parametrize("field", ALL)
+def test_answer_about_another_field_is_not_saved_during_collection(field):
+    """Те саме, що користувач може написати на етапі перевірки, на кроці з іншими полями лише перепитуємо."""
+    name, value = demo.FIELD_METADATA[field]["description"], REVIEW_VALUES[field][1]
+    for group in GROUPS.values():
+        for text in (f"Зміни {name} на {value}", f"{name}: {value}", f"{name} {value}"):
+            if field not in group["fields"]:
+                assert demo.collect(text, group["fields"], ())["action"] == "chat", (group["id"], text)
+
+
 @pytest.mark.parametrize("text, fields", [
     ("Зміни кількість днів на оплату з 5 на 7", {"money_transfer_deadline": "7"}),
     ("Зміни число днів на оплату на 7", {"money_transfer_deadline": "7"}),
     ("Зміни місто на Кодима", {"city": "Кодима"}),
     ("Зміни підприємство на Телефонна Компанія", {"enterprise": "Телефонна Компанія"}),
+    ("Зміни підприємство на Телефон Плюс", {"enterprise": "Телефон Плюс"}),
     ("Назва підприємства: Погляд на світ", {"enterprise": "Погляд на світ"}),
     ("Ні. Прізвище та ім'я виконавця Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
 ])
@@ -297,6 +352,21 @@ def test_review_changes_a_field_of_an_own_template_by_its_name(text, fields):
 def test_review_names_the_fields_of_an_own_template_when_unsure(text):
     reply = demo.review(text, OWN)
     assert reply["action"] == "chat" and "landlord full name, tenant full name, tenant iban, sum" in reply["message"]
+
+
+def test_answer_of_the_same_step_can_be_corrected_at_once():
+    reply = demo.collect("Зміни телефон замовника на 0990000003", GROUPS["phones"]["fields"], ["customer_phone_number"])
+    assert reply["fields"] == {"customer_phone_number": "0990000003"}
+
+
+def test_correction_is_not_taken_for_an_answer_about_an_own_field():
+    filled = ["sum", "city", "tenant_iban"]
+    for text in ("Зміни sum на 700", "зміни tenant iban на DE00", "Зміни місто на Одеса"):
+        for field in ("total_sum", "customer_edrpou"):
+            assert demo.collect(text, [field], filled)["action"] == "chat"
+    for text in ("Зміни умов заборонено", "sum: 700"):  # звичайний текст лишається відповіддю
+        assert demo.collect(text, ["notes"], filled)["fields"] == {"notes": text}
+    assert demo.collect("Телефон замовника 0990000003", ["customer_edrpou"], filled)["action"] == "chat"
 
 
 def test_review_does_not_give_the_answer_to_the_wrong_party():

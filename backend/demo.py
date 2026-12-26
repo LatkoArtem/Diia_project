@@ -40,8 +40,13 @@ LABELS = {
 BASIC = "|".join(LABELS[f] for f in ("city", "enterprise", "date"))
 TERMS = "|".join(LABELS[f] for f in ("date_act_signed", "money_transfer_deadline", "contract_validity_period"))
 AFTER_LABEL = rf"(?:[\s.:=—–-]|{PARTY})*+"  # *+ не віддає назад частину підпису, коли значення після нього немає
-# Значення після підпису тягнеться до розділового знака. Якщо в ньому є ще один підпис, межі не видно
-VALUE = rf"((?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
+# Звичайна фраза замість назви, імені чи адреси. Список неповний: решту фраз видно лише в підсумку
+PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можна|треба|потріб\w+|давай|давайте|напишу|скажу|думаю|пізніше|потім|спочатку|зараз|поки"
+          r"|помили\w+|пропусти\w*|скасу\w+|невідом\w+|скласти|укласти|договір|договору"
+          r"|(?:змін|замін|онов)(?:и|іть|ити|ю)|(?:виправ|постав)(?:те|ити|лю)?)\b")
+# Значення після підпису тягнеться до розділового знака. Якщо в ньому є ще один підпис, межі не видно.
+# «місто на Одеса», «місто з Києва на Одеса» — це вже виправлення, а не назва
+VALUE = rf"(?!(?-i:на|з|із|зі)\s)(?P<words>(?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
 
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
 KEYWORDS = [
@@ -58,12 +63,14 @@ KEYWORDS = [
     (r"\bдн", "money_transfer_deadline"),
     (r"\bдат", "date"),
 ]
+WORDS = {"city", "enterprise", "full_name"}  # відповідь словами, решта полів містить цифри
+ENDING = r"(?:[аеиіоуюя]|і[їюя]|ів|ом|ою|ок|ку|ки|ання)?"  # «телефон», «телефону», але не «Телефонна»
 CONFIRM = r"генеруй|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
 CHANGE = r"\b(?:змін|замін|виправ|онов|постав)\w*"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
 # Пояснення до назв полів у підсумку: користувач може скопіювати назву разом із ними
 HINTS = r"\s*\((?:в\s\w+\sвідмінку|8 цифр|1-31)\)|,\s*де укладається договір|,\s*без форми власності й лапок|\sз\sіндексом"
-SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
+SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|далі|стоп|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
 UNKNOWN = r"\bне\s+(?:знаю|пам)"
 FILLER = r"^(?:(?:піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
 TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
@@ -80,6 +87,17 @@ def _party(text):
     return named and ("customer" if named[1] else "performer")
 
 
+def _other_field(text, fields):
+    """
+    Чи названо поле, про яке зараз не питають: «Телефон виконавця: …» у відповідь на запитання про коди.
+    Самого слова «номер» замало, а назву міста чи підприємства можна сплутати лише з іншою відповіддю словами.
+    """
+    named = {kind for pattern, kind in KEYWORDS if re.search(rf"(?<!\w)(?!номер)(?:{pattern}){ENDING}(?!\w)", text, re.I)}
+    if not any(kind in f for kind in WORDS for f in fields):
+        named -= WORDS
+    return any(not any(kind in f for f in fields) for kind in named)
+
+
 def _split(kind, text):
     """Ділить відповідь на значення двох сторін."""
     if kind in PARTY_PATTERNS:
@@ -87,6 +105,8 @@ def _split(kind, text):
     text = re.sub(rf"\(?{PARTY}\)?", ";", text, flags=re.I)
     if kind == "full_name":
         parts = [p for p in map(_clean, re.split(r"[;,\n]|\s(?:та|і|й)\s", text)) if p]
+        if any(re.search(rf"\d|{PHRASE}", p, re.I) for p in parts):
+            return []
         return parts if len({" " in p for p in parts}) < 2 else []  # «Іваненка, Петренко Петро»: де чиє ім'я, не видно
     parts = [p for p in map(_clean, re.split(r"[;\n]", text)) if p]
     if len(parts) == 1 and any(len(re.findall(mark, parts[0], re.I)) > 1 for mark in (INDEX, r"\bм\.")):
@@ -94,7 +114,8 @@ def _split(kind, text):
         address = rf"{INDEX}.+?(?={INDEX}|$)" if re.match(INDEX, parts[0]) else rf".+?{INDEX}"
         found = re.findall(address, parts[0])
         parts = [_clean(p) for p in found] if len(found) > 1 and "".join(found) == parts[0] else []
-    return [] if any(re.fullmatch(INDEX, p) for p in parts) else parts  # сам індекс ще не адреса
+    # Сам індекс ще не адреса, а без номера будинку чи індексу це може бути будь-який текст
+    return [] if any(re.fullmatch(rf"{INDEX}|\D*", p) or re.search(PHRASE, p, re.I) for p in parts) else parts
 
 
 def _assign(values, fields, filled):
@@ -115,40 +136,50 @@ def _extract_parties(kind, text, fields, filled):
     return _assign(values, fields, filled)
 
 
-def extract(text: str, fields: list[str], filled=()) -> dict:
-    """Значення для полів fields, які вдалося впевнено знайти в тексті."""
+def extract(text: str, fields: list[str], filled=None) -> dict:
+    """
+    Значення для полів fields, які вдалося впевнено знайти в тексті. filled: поля, на які вже відповіли.
+    На етапі перевірки його немає: там поле вже названо, і чужі підписи не заважають.
+    """
     if len(fields) == 1 and fields[0] not in FIELD_METADATA:
         return {fields[0]: text.strip()}  # поле власного шаблону: одне запитання, одна відповідь
     if re.search(UNKNOWN, text, re.I):
         return {}
     text = re.sub(HINTS, "", text, flags=re.I)
+    collecting, filled = filled is not None, filled or ()
     for _, kind in KEYWORDS:
         if fields and all(kind in f and _party(f) for f in fields):
-            return _extract_parties(kind, text, fields, filled)
+            return {} if collecting and _other_field(text, fields) else _extract_parties(kind, text, fields, filled)
 
     found, rest = {}, text
 
     def take(field, pattern):
         nonlocal rest
         if field in fields and field not in found and (m := re.search(pattern, rest, re.I)):
+            if re.search(PHRASE, m.groupdict().get("words") or "", re.I):  # назву в лапках беремо будь-яку
+                return
             found[field] = re.sub(TAIL, "", next((g for g in m.groups() if g), m[0]).strip(), flags=re.I)
             rest = rest[:m.start()] + ";" + rest[m.end():]
 
     def guess(candidates, values):
-        found.update(_assign(values, [f for f in candidates if f in fields and f not in found], filled))
+        if not (collecting and _other_field(rest, fields)):
+            found.update(_assign(values, [f for f in candidates if f in fields and f not in found], filled))
 
     take("date", rf"(?:{LABELS['date']}[^\d,;\n]*)?({DATE})")
     rest = re.sub(rf"{DATE}|(?<!\d)\d{{4,}}\s*р(?:ок\w*|\.)", ";", rest, flags=re.I)  # зайва дата не є ні числом, ні строком
 
     company = rf"(?:(?:{LABELS['enterprise']}){AFTER_LABEL})"
     take("enterprise", rf"{company}*+(?:[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w))")
+    if collecting:  # «м. Львів» з адреси сторони ще не місто укладення
+        rest = re.sub(r"\bадрес\w*\s[^;\n]*", "адреса;", rest, flags=re.I)
     take("enterprise", rf"{company}++{VALUE}")
     take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}{VALUE}")
     take("enterprise", rf"{company}++{VALUE}")  # «підприємство Калина місто Київ»: межу видно лише тепер
 
     # Решту розкладаємо за порядком, але не тоді, коли лишився підпис: значення при ньому не розпізнано
     words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w]
-    if not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found) and ":" not in "".join(words):
+    unclear = any(re.search(PHRASE, w, re.I) or not re.search(r"[^\W\d]", w) for w in words) or ":" in "".join(words)
+    if not unclear and not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found):
         guess(["city", "enterprise"], words)
 
     rest = re.sub(rf"{NUMBER}\s*[–-]\s*\d+", ";", rest)  # «5-7 днів»: котре з двох, не вгадуємо
@@ -174,11 +205,14 @@ def extract(text: str, fields: list[str], filled=()) -> dict:
 def _ask_again(fields):
     examples = "; ".join(FIELD_METADATA[f]["example"] for f in fields if f in FIELD_METADATA)
     return {"action": "chat", "message": "Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
-                                         + (f"Наприклад: {examples}" if examples else "Напишіть лише значення, без запитань.")}
+                                         + (f"Наприклад: {examples}." if examples else "Напишіть лише значення, без запитань.")
+                                         + " Попередні відповіді можна змінити на останньому кроці, коли з'явиться список усіх полів."}
 
 
 def collect(text: str, fields: list[str], filled) -> dict:
-    found = {} if "?" in text else extract(text, fields, filled)
+    before = [f for f in filled if f not in fields]
+    correction = re.match(CHANGE, text.strip(), re.I) and (_named_field(text, before)[0] or _described_field(text, before)[0])
+    found = {} if "?" in text or correction else extract(text, fields, filled)
     return {"action": "extract", "fields": found} if found else _ask_again(fields)
 
 

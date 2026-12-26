@@ -106,7 +106,8 @@ What was checked and how:
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
-- Demo mode understands short answers only and asks again when it is not sure. It does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
+- Demo mode understands short answers only. It asks again when it sees that an answer is about something else, but it knows only some common phrases and can still save a stray phrase or number as an answer. Read the list of all fields before you make the document: answers from earlier steps can be changed only there.
+- Demo mode does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN and at whether a date exists, not at checksums or registers. The fields of your own template are not checked at all.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
