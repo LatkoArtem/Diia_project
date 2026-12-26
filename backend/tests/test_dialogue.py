@@ -127,6 +127,72 @@ def test_own_template_from_questions_to_docx(client, tmp_path, monkeypatch):
             db.commit()
 
 
+def write_template(path, *texts):
+    doc = Document()
+    for text in texts:
+        doc.add_paragraph(text)
+    doc.save(path)
+
+
+def test_templates_follow_the_files_after_a_restart(client, tmp_path, monkeypatch):
+    path = tmp_path / "Оренда & ремонт.docx"
+    monkeypatch.setattr(services, "TEMPLATES_DIR", tmp_path)
+    (tmp_path / "broken.docx").write_text("це не документ Word")  # зіпсований файл не заважає решті
+
+    def start():
+        return client.post("/start_session", params={"template_code": path.stem})
+
+    def fields(session):
+        return [f for g in session["field_groups"] for f in g["fields"]]
+
+    with database.SessionLocal() as db:
+        try:
+            write_template(path, "{{full_name}} {{sum}}")
+            templates_importer.run_auto_import(db)
+            opened_before = start().json()
+            assert fields(opened_before) == ["full_name", "sum"]
+            save(client, opened_before, {"full_name": "Петренко Петро", "sum": "700"})
+            saved = db.query(models.ContractTemplate).filter_by(code=path.stem).one()
+            saved.json_schema = {**saved.json_schema, "sum": {"question": "Вкажіть суму"}}  # запитання від моделі
+            db.commit()
+
+            write_template(path, "{{place}}: {{sum}}")
+            templates_importer.run_auto_import(db)
+            session = start().json()
+            assert [g["prompt"] for g in session["field_groups"]] == ["Введіть place.", "Вкажіть суму."]
+
+            # Розмову, відкриту до зміни файлу, можна закінчити: сервер називає поле і приймає його
+            url = f"/session/{opened_before['session_id']}/generate"
+            assert client.post(url).json() == {"detail": {"missing_fields": ["place"]}}
+            assert save(client, opened_before, say(client, opened_before, "place: Львів")["fields"]).status_code == 200
+            assert document_text(client.post(url)) == "Львів: 700"
+
+            write_template(path, "{{sum}}, {{place}}")
+            templates_importer.run_auto_import(db)
+            assert fields(start().json()) == ["sum", "place"]
+
+            path.unlink()
+            assert client.get("/templates").json() == [] and start().status_code == 404
+        finally:
+            db.query(models.ContractTemplate).filter_by(code=path.stem).delete()
+            db.commit()
+
+
+def test_new_field_of_the_built_in_template_is_asked_too(client, tmp_path, monkeypatch):
+    built_in = services.TEMPLATES_DIR / "nadannya_poslug.docx"
+    doc = Document(built_in)
+    doc.add_paragraph("{{website}}")
+    doc.save(tmp_path / built_in.name)
+    with database.SessionLocal() as db:
+        with monkeypatch.context() as m:
+            m.setattr(services, "TEMPLATES_DIR", tmp_path)
+            templates_importer.run_auto_import(db)
+            groups = client.post("/start_session", params={"template_code": built_in.stem}).json()["field_groups"]
+            assert len(groups) == 8 and groups[-1]["fields"] == ["website"]
+        templates_importer.run_auto_import(db)
+    assert len(client.post("/start_session", params={"template_code": built_in.stem}).json()["field_groups"]) == 7
+
+
 @pytest.fixture
 def fake_llm(monkeypatch):
     """Заглушка OpenAI-сумісного постачальника на локальному порту."""

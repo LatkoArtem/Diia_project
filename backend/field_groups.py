@@ -50,10 +50,10 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
 
 def get_field_groups(template_code: str, json_schema: Dict | None = None) -> List[Dict]:
     """
-    Групи полів шаблону. Якщо для шаблону їх не описано вище, кожне поле питаємо
-    окремо: запитання готує templates_importer під час імпорту файлу.
+    Групи полів шаблону. Кожне поле, не описане вище, питаємо окремо: запитання
+    готує templates_importer під час імпорту файлу.
     """
-    return FIELD_GROUPS.get(template_code) or [
+    return FIELD_GROUPS.get(template_code, []) + [
         {"id": key, "prompt": f"{slot['question']}.", "fields": [key]}
         for key, slot in (json_schema or {}).items()
     ]

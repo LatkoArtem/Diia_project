@@ -406,16 +406,22 @@ function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const describeSaveError = async (response) => {
+  const describeError = async (response, fallback) => {
     const { detail } = await response.json();
-    if (!detail?.validation_errors) return "Дані не прийнято.";
-    return "Помилка перевірки:\n" + detail.validation_errors.map((e) => `${e.label}: ${e.message}`).join("\n");
+    if (detail?.validation_errors) {
+      return "Помилка перевірки:\n" + detail.validation_errors.map((e) => `${e.label}: ${e.message}`).join("\n");
+    }
+    if (detail?.missing_fields) {
+      // Так буває, якщо файл шаблону змінили, поки ця розмова була відкрита
+      return `У шаблоні є поля без відповіді: ${detail.missing_fields.join(", ")}. Напишіть кожне окремо, наприклад «${detail.missing_fields[0]}: значення», а потім «Генеруй».`;
+    }
+    return fallback;
   };
 
   const startSession = async (template) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/start_session?template_code=${template.code}`, { method: "POST" });
+      const res = await fetch(`${API_URL}/start_session?template_code=${encodeURIComponent(template.code)}`, { method: "POST" });
       if (!res.ok) throw new Error("Server error");
       const data = await res.json();
 
@@ -493,7 +499,7 @@ function App() {
               const summaryData = await summaryRes.json();
               setMessages((prev) => [...prev, { type: "bot", text: summaryData.summary }]);
             } else {
-              const errorText = await describeSaveError(saveRes);
+              const errorText = await describeError(saveRes, "Дані не прийнято.");
               setMessages((prev) => [...prev, { type: "error", text: errorText }]);
             }
           } else {
@@ -542,7 +548,7 @@ function App() {
         });
 
         if (!saveRes.ok) {
-          const errorText = await describeSaveError(saveRes);
+          const errorText = await describeError(saveRes, "Дані не прийнято.");
           setMessages((prev) => [
             ...prev,
             { type: "error", text: errorText },
@@ -625,7 +631,8 @@ function App() {
           { type: "bot", text: "Готово! Натисніть кнопку нижче. Перед підписанням покажіть документ юристу." },
         ]);
       } else {
-        throw new Error("Generation failed");
+        const errorText = await describeError(res, "Не вдалося згенерувати файл.");
+        setMessages((prev) => [...prev, { type: "error", text: errorText }]);
       }
     } catch {
       setMessages((prev) => [...prev, { type: "error", text: "Не вдалося згенерувати файл." }]);
@@ -635,7 +642,11 @@ function App() {
   const handleDownload = async () => {
     try {
       const res = await fetch(`${API_URL}/session/${downloadUrl}/generate`, { method: "POST" });
-      if (!res.ok) throw new Error("Download failed");
+      if (!res.ok) {
+        const errorText = await describeError(res, "Помилка завантаження файлу.");
+        setMessages((prev) => [...prev, { type: "error", text: errorText }]);
+        return;
+      }
 
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);

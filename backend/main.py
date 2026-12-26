@@ -26,10 +26,7 @@ logger = logging.getLogger("uvicorn")
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=database.engine)
     with database.SessionLocal() as db:
-        try:
-            templates_importer.run_auto_import(db)
-        except Exception:
-            logger.exception("Помилка при імпорті шаблонів")
+        templates_importer.run_auto_import(db)
     logger.info("Мовна модель підключена" if llm.is_configured() else "LLM_API_KEY не задано: працює демо-режим")
     yield
 
@@ -80,6 +77,10 @@ def load_session(session_id: str, db: Session = Depends(get_db)) -> models.Contr
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return session
+
+def get_available_templates(db: Session) -> list[models.ContractTemplate]:
+    """Без шаблонів, чий файл прибрали або перейменували: документ із них уже не створити"""
+    return [t for t in db.query(models.ContractTemplate).all() if services.template_path(t.code).exists()]
 
 def get_template_fields(template: models.ContractTemplate) -> list[str]:
     return field_groups.get_all_required_fields(template.code, template.json_schema)
@@ -264,7 +265,7 @@ def submit_answer(answer_data: dict, session: models.ContractSession = Depends(l
 def generate_contract(session: models.ContractSession = Depends(load_session), db: Session = Depends(get_db)):
     output = io.BytesIO()
     try:
-        services.generate_contract_docx(services.TEMPLATES_DIR / f"{session.template.code}.docx", session.answers, output)
+        services.generate_contract_docx(services.template_path(session.template.code), session.answers, output)
     except services.MissingFields as e:
         raise HTTPException(422, detail={"missing_fields": [get_human_field_name(f) for f in e.fields]})
     except Exception:
@@ -282,11 +283,11 @@ def generate_contract(session: models.ContractSession = Depends(load_session), d
 
 @app.get("/templates")
 def get_templates(db: Session = Depends(get_db)):
-    return [{"id": t.id, "code": t.code, "name": t.name} for t in db.query(models.ContractTemplate).all()]
+    return [{"id": t.id, "code": t.code, "name": t.name} for t in get_available_templates(db)]
 
 @app.post("/start_session")
 def start_session(template_code: str, db: Session = Depends(get_db)):
-    template = db.query(models.ContractTemplate).filter(models.ContractTemplate.code == template_code).first()
+    template = next((t for t in get_available_templates(db) if t.code == template_code), None)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
 

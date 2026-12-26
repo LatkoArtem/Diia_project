@@ -1,6 +1,7 @@
 import logging
 
 from docx import Document
+from sqlalchemy.orm.attributes import flag_modified
 
 import field_groups
 import llm
@@ -63,20 +64,31 @@ JSON:
     return {"question": f"Введіть {processed_key.lower()}"}
 
 def run_auto_import(db):
-    """Додає в базу кожен новий .docx із папки шаблонів"""
+    """Під час кожного старту узгоджує базу з .docx у папці шаблонів: додає нові файли й оновлює поля змінених"""
     for path in sorted(services.TEMPLATES_DIR.glob("*.docx")):
-        code = path.stem  # код шаблону = назва файлу без .docx
-        if path.name.startswith("~$") or db.query(models.ContractTemplate).filter_by(code=code).first():
+        if path.name.startswith("~$"):
             continue
+        try:
+            import_template(db, path)
+        except Exception:  # один зіпсований файл не має зупиняти решту
+            db.rollback()
+            logger.exception("Не вдалося прочитати шаблон %s", path.name)
 
-        # Для шаблонів із field_groups.py запитання вже написано вручну
-        json_schema = {} if code in field_groups.FIELD_GROUPS else {
-            key: ask_llm_about_slot(key) for key in services.find_placeholders(Document(path))
-        }
-        db.add(models.ContractTemplate(
-            name=TEMPLATE_NAMES.get(code, code.replace("_", " ").title()),
-            code=code,
-            json_schema=json_schema,
-        ))
-        db.commit()
+def import_template(db, path):
+    code = path.stem  # код шаблону = назва файлу без .docx
+    template = db.query(models.ContractTemplate).filter_by(code=code).first()
+    known = template.json_schema if template else {}
+    described = field_groups.get_all_required_fields(code)  # для цих полів запитання написано вручну
+    json_schema = {
+        key: known.get(key) or ask_llm_about_slot(key)
+        for key in services.find_placeholders(Document(path)) if key not in described
+    }
+    if not template:
+        name = TEMPLATE_NAMES.get(code, code.replace("_", " ").title())
+        db.add(models.ContractTemplate(name=name, code=code, json_schema=json_schema))
         logger.info("Додано шаблон %s", path.name)
+    elif list(known) != list(json_schema):
+        template.json_schema = json_schema
+        flag_modified(template, "json_schema")  # без цього зміну самого порядку полів не буде записано
+        logger.info("Оновлено поля шаблону %s", path.name)
+    db.commit()

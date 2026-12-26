@@ -18,6 +18,10 @@ class MissingFields(ValueError):
         self.fields = fields
 
 
+def template_path(code: str) -> Path:
+    return TEMPLATES_DIR / f"{code}.docx"
+
+
 def iter_paragraphs(doc):
     """Усі абзаци: текст, таблиці (і вкладені), верхні та нижні колонтитули."""
     extra = [r.target_part for r in doc.part.rels.values() if r.reltype in (RT.HEADER, RT.FOOTER)]
