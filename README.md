@@ -19,10 +19,10 @@ Without an API key it runs in demo mode, where simple rules read the answers ins
 ## What you can do with it
 
 - Answer questions in groups, for example both phone numbers in one message. The app asks again for what is missing.
-- See a mistake at once: a company code with 7 digits or an IBAN of the wrong length is not saved, and the chat says why.
+- See a mistake at once: a company code with 7 digits, an IBAN of the wrong length or a date like 31 June is not saved, and the chat says why.
 - Check all 16 fields before the document is made and change any of them with a sentence like "Зміни дату на 20 січня 2027 року" (change the date to 20 January 2027).
 - Download a DOCX. Only the placeholders change, and the text around them keeps its formatting.
-- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. To change such a field in demo mode, use its name from the template: "Зміни sum на 700" (change sum to 700).
+- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in demo mode, use the name of its field: "Зміни sum на 700" (change sum to 700).
 
 <img src="assets/screens/review.webp" alt="The user asks to change the date to 20 January 2027, and the assistant shows the full list of fields with the new date" width="100%">
 
@@ -98,6 +98,7 @@ What was checked and how:
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
 - Demo mode understands short answers only. It does not answer questions and does not change the grammatical case of a name.
+- The checks are simple. They look at the length of a code or an IBAN and at whether a date exists, not at checksums or registers. The fields of your own template are not checked at all.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
 
