@@ -35,7 +35,7 @@ The finished document: the downloaded DOCX rendered in a browser. All names, cod
 ```mermaid
 flowchart LR
   A["Chat<br/>React"]:::warm --> B["Fields from text<br/>model or demo rules"]:::soft --> C["Checks<br/>Pydantic"]:::soft --> D["Answers<br/>SQLite"]:::soft --> E["Contract<br/>DOCX"]:::cool
-  E ~~~ F[" "]:::gap
+  E ~~~ F["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]:::gap
   classDef warm fill:#0C0F18,stroke:#FF4A1C,color:#F4F6FF
   classDef soft fill:#0C0F18,stroke:#FFB35C,color:#F4F6FF
   classDef cool fill:#0C0F18,stroke:#2F6BFF,color:#F4F6FF
