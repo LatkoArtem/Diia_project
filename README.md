@@ -35,9 +35,11 @@ The finished document: the downloaded DOCX rendered in a browser. All names, cod
 ```mermaid
 flowchart LR
   A["Chat<br/>React"]:::warm --> B["Fields from text<br/>model or demo rules"]:::soft --> C["Checks<br/>Pydantic"]:::soft --> D["Answers<br/>SQLite"]:::soft --> E["Contract<br/>DOCX"]:::cool
+  E ~~~ F[" "]:::gap
   classDef warm fill:#0C0F18,stroke:#FF4A1C,color:#F4F6FF
   classDef soft fill:#0C0F18,stroke:#FFB35C,color:#F4F6FF
   classDef cool fill:#0C0F18,stroke:#2F6BFF,color:#F4F6FF
+  classDef gap fill:none,stroke:none
 ```
 
 | Part | Built with | Where |
@@ -75,6 +77,13 @@ npm run dev
 
 Open http://localhost:5173. In demo mode the button "Приклад" ("Example") types an invented answer for you.
 
+If a port is taken, the command stops with an error. To use another one, copy `.env.example` to `.env` and set the port in two places, so that the interface and the server can find each other:
+
+- Interface: `npm run dev -- --port 5174` and `CORS_ORIGINS=http://localhost:5174`.
+- Server: `--port 8001` in the `uvicorn` command and `VITE_API_URL=http://127.0.0.1:8001`.
+
+Then restart both.
+
 To use a model, copy `.env.example` to `.env`, set `LLM_API_KEY` and restart the server. `LLM_BASE_URL` and `LLM_MODEL` choose another provider and model. The same file explains the other variables: `DATABASE_FILE`, `CORS_ORIGINS` and `VITE_API_URL`.
 
 ## Tests
@@ -97,7 +106,7 @@ What was checked and how:
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
-- Demo mode understands short answers only. It does not answer questions and does not change the grammatical case of a name.
+- Demo mode understands short answers only and asks again when it is not sure. It does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN and at whether a date exists, not at checksums or registers. The fields of your own template are not checked at all.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.

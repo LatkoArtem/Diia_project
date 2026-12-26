@@ -714,7 +714,12 @@ function App() {
         <div className="selection-screen">
           <div className="selection-header">
             <h1>Оберіть тип документа</h1>
-            {serverDown && <p role="alert">Сервер {API_URL} не відповідає. Запустіть його й оновіть сторінку.</p>}
+            {serverDown && (
+              <p role="alert">
+                Немає зв&apos;язку із сервером {API_URL}. Перевірте, чи він працює і чи є адреса {window.location.origin} у його
+                змінній CORS_ORIGINS, а потім оновіть сторінку.
+              </p>
+            )}
           </div>
           <div className="templates-grid">
             {templates.map((t) => (
