@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 import demo
@@ -21,9 +23,32 @@ def test_the_example_of_every_group_fills_the_whole_group(group):
     "Львів, Вигадана Ромашка, 15.01.2027",
     "15.01.2027, м. Львів, підприємство Вигадана Ромашка",
     "Місто Львів, ПП «Вигадана Ромашка», 15.01.2027",
+    "Місто: Львів, підприємство: Вигадана Ромашка, дата: 15.01.2027",
+    "місто - Львів, підприємство – Вигадана Ромашка, дата — 15.01.2027",
+    "Дата укладення: 15.01.2027; назва підприємства замовника: Вигадана Ромашка; місто: Львів",
+    "Приватне підприємство «Вигадана Ромашка», Львів, 15.01.2027",
+    "підприємство Вигадана Ромашка місто Львів дата 15.01.2027",
+    "Привіт! м. Львів та ПП Вигадана Ромашка, 15.01.2027",
 ])
 def test_basic_info_in_any_wording(text):
     assert collect("basic_info", text) == {"city": "Львів", "enterprise": "Вигадана Ромашка", "date": "15.01.2027"}
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("місто - Київ", {"city": "Київ"}),
+    ("Підприємство: Калина", {"enterprise": "Калина"}),
+    ("підприємство - Калина", {"enterprise": "Калина"}),
+    ("Назва: Калина", {"enterprise": "Калина"}),
+    ("Місто: , підприємство: ТОВ", {}),
+    ("Калина - підприємство, Київ - місто", {}),
+    ("м. Львів, Львівська обл., Калина", {"city": "Львів"}),
+    ("ось дані: Київ, Калина", {}),
+    ("не знаю", {}),
+    ("Привіт!", {}),
+])
+def test_labelled_or_unclear_basic_info(text, fields):
+    """Значення з підписом іде у своє поле без розділового знака, а незрозуміле краще перепитати."""
+    assert collect("basic_info", text) == fields
 
 
 def test_date_in_words():
@@ -54,7 +79,18 @@ def test_parties_are_not_mixed_up(text):
 def test_unclear_parties_are_asked_again():
     assert collect("company_ids", "замовник 00000001, 00000002") == {}
     assert collect("company_ids", "00000001, 00000002, 00000003") == {}
+    assert collect("names", f"Іваненка, {PERFORMER}") == {}
     assert demo.collect("не знаю", GROUPS["company_ids"]["fields"], ())["action"] == "chat"
+
+
+@pytest.mark.parametrize("group, first, second", [
+    ("company_ids", "12345", "00000002"),
+    ("phones", "09900000011", "0990000002"),
+    ("phones", "099 000 00 1", "0990000002"),
+    ("banking", "0" * 27, IBAN + "2"),
+])
+def test_wrong_value_of_one_party_does_not_pass_its_place_to_the_other(group, first, second):
+    assert list(collect(group, f"{first}, {second}").values()) == [first, second]
 
 
 def test_question_is_not_taken_for_an_answer():
@@ -72,6 +108,25 @@ def test_addresses_split_by_semicolon_or_postal_code():
     fields = GROUPS["addresses"]["fields"]
     for text in (f"{first}; {second}", f"{first} та {second}", f"Адреса замовника: {first}, адреса виконавця: {second}"):
         assert collect("addresses", text) == dict(zip(fields, (first, second)))
+    first, second = "вул. Вигадана, 1, м. Львів, 00001", "вул. Вигадана, 2, м. Львів, 00002"
+    for text in (f"{first}; {second}", f"{first}, {second}", f"Замовник: {first}; виконавець: {second}"):
+        assert collect("addresses", text) == dict(zip(fields, (first, second)))
+
+
+@pytest.mark.parametrize("text", ["вул. Вигадана, 1, м. Львів, 79000", "м. Львів, 79000, вул. Вигадана, 1", "79000, м. Львів, вул. Вигадана, 1"])
+def test_one_address_is_not_divided_between_the_parties(text):
+    assert collect("addresses", text) == {"customer_postal_address_and_zip_code": text}
+    assert demo.review(f"Зміни адресу виконавця на {text}", ALL)["fields"] == {"performer_postal_address_and_zip_code": text}
+
+
+@pytest.mark.parametrize("text", [
+    "вул. Вигадана, 1, м. Львів; 79000",
+    "замовник: 79000",
+    "м. Львів, вул. Вигадана, 1, м. Київ, вул. Нова, 2",
+    "м. Львів, 79000, вул. Вигадана, 1, м. Київ, 01001, вул. Нова, 2",
+])
+def test_unclear_addresses_are_asked_again(text):
+    assert collect("addresses", text) == {}
 
 
 @pytest.mark.parametrize("text, result", [
@@ -79,9 +134,47 @@ def test_addresses_split_by_semicolon_or_postal_code():
     ("10, 5, 6 місяців", ("10", "5", "6 місяців")),
     ("до 10 числа, 5 банківських днів, один рік", ("10", "5", "одного року")),
     ("на 2 роки, оплата 5 банківських днів, акт до 10 числа", ("10", "5", "2 років")),
+    ("оплата: 5, акт: 10, строк: 1 рік", ("10", "5", "1 року")),
+    ("5 днів на оплату, 10 акт, 1 рік і 6 місяців", ("10", "5", "1 року і 6 місяців")),
+    ("до 10 числа 5 днів 1,5 року", ("10", "5", "1,5 року")),
+    ("договір на 90 днів, оплата 5 днів, акт до 10", ("10", "5", "90 днів")),
+    ("до 10 числа, 5 днів, до 31 грудня 2027 року", ("10", "5", None)),
+    ("до 10 числа, 5 днів, до кінця 2027 року", ("10", "5", None)),
+    ("10, 5-7 днів, 1 рік", ("10", None, "1 року")),
 ])
 def test_terms(text, result):
-    assert collect("terms", text) == dict(zip(GROUPS["terms"]["fields"], result))
+    """None: значення незрозуміле, його треба перепитати."""
+    assert collect("terms", text) == {f: v for f, v in zip(GROUPS["terms"]["fields"], result) if v}
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("до кінця 2027 року", {}),
+    ("до 31 грудня 2027 року", {}),
+    ("строк 1", {}),
+    ("строк договору 90 днів", {"contract_validity_period": "90 днів"}),
+])
+def test_contract_period_is_not_taken_for_another_number(text, fields):
+    assert collect("terms", text) == fields
+
+
+@pytest.mark.parametrize("text, missing, fields", [
+    ("7", "money_transfer_deadline", {"money_transfer_deadline": "7"}),
+    ("12", "date_act_signed", {"date_act_signed": "12"}),
+    ("90 днів", "contract_validity_period", {"contract_validity_period": "90 днів"}),
+    ("до 31 грудня 2027 року", "contract_validity_period", {}),
+    ("12", "contract_validity_period", {}),
+])
+def test_one_term_goes_to_the_field_that_is_still_empty(text, missing, fields):
+    assert collect("terms", text, set(GROUPS["terms"]["fields"]) - {missing}) == fields
+
+
+def test_long_answer_does_not_hang_the_server():
+    start = time.perf_counter()
+    for text in ("1" * 1000, "назва " * 200):
+        demo.review(text, ALL)
+        for group in GROUPS:
+            collect(group, text)
+    assert time.perf_counter() - start < 5  # до виправлення сама лише тисяча одиниць займала 14 секунд
 
 
 @pytest.mark.parametrize("text", ["Генеруй", "ок", "Так, все вірно"])
@@ -112,6 +205,53 @@ def test_review_does_not_generate_without_consent(text):
 def test_review_changes_one_field(text, fields):
     reply = demo.review(text, ALL)
     assert (reply["action"], reply.get("fields")) == ("update", fields)
+
+
+REVIEW_VALUES = {
+    "city": ("Львів", "Одеса"), "enterprise": ("Калина", "Нова Ромашка"), "date": ("15.01.2027", "20 січня 2027 року"),
+    "full_name_customer": ("Іваненка Івана", "Сидоренка Сидора"), "full_name_performer": ("Петренко Петро", "Сидоренко Сидір"),
+    "customer_phone_number": ("0990000001", "+380 00 000 00 03"), "performer_phone_number": ("0990000002", "0990000004"),
+    "customer_edrpou": ("00000001", "00000003"), "performer_edrpou": ("00000002", "00000004"),
+    "customer_iban": (IBAN + "1", IBAN + "3"), "performer_iban": (IBAN + "2", IBAN + "4"),
+    "customer_postal_address_and_zip_code": ("00001, м. Львів, вул. Перша, 1", "вул. Нова, 3, м. Одеса, 65000"),
+    "performer_postal_address_and_zip_code": ("вул. Друга, 2, м. Львів, 00002", "00004, м. Одеса, вул. Дорога на Рясне, 4"),
+    "date_act_signed": ("10", "12"), "money_transfer_deadline": ("5", "7"), "contract_validity_period": ("1 рік", "6 місяців"),
+}
+
+
+@pytest.mark.parametrize("field", ALL)
+def test_every_field_can_be_changed_by_its_name_from_the_summary(field):
+    name = demo.FIELD_METADATA[field]["description"]
+    old, new = REVIEW_VALUES[field]
+    for text in (f"Зміни {name} на {new}", f"{name}: {new}", f"{name} - {new}", f"Ні, {name} {new}", f"Так, але зміни {name} на {new}"):
+        assert demo.review(text, ALL).get("fields") == {field: new}, text
+    if " на " not in new:
+        assert demo.review(f"Зміни {name} з {old} на {new}", ALL)["fields"] == {field: new}
+    for text in (f"Зміни {name}", f"Зміни {name} на", f"Так, але зміни {name}", f"Добре, тільки {name}", f"Зміни {name} на не знаю"):
+        assert demo.review(text, ALL)["action"] == "chat", text
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("Зміни кількість днів на оплату з 5 на 7", {"money_transfer_deadline": "7"}),
+    ("Зміни число днів на оплату на 7", {"money_transfer_deadline": "7"}),
+    ("Зміни місто на Кодима", {"city": "Кодима"}),
+    ("Зміни підприємство на Телефонна Компанія", {"enterprise": "Телефонна Компанія"}),
+    ("Назва підприємства: Погляд на світ", {"enterprise": "Погляд на світ"}),
+    ("Ні. Прізвище та ім'я виконавця Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
+])
+def test_review_tells_the_name_of_a_field_from_its_value(text, fields):
+    assert demo.review(text, ALL).get("fields") == fields
+
+
+@pytest.mark.parametrize("text", [
+    "Так, але зміни місто",
+    "Зміни місто на Одеса і дату на 20.01.2027",
+    "Зміни дату на 20.01.2027 і місто на Одеса",
+    "Зміни адресу замовника з вул. Дорога на Рясне, 1 на вул. Нова, 2",
+    "Зміни строк договору до 31 грудня 2027 року",
+])
+def test_review_asks_again_when_the_new_value_is_unclear(text):
+    assert demo.review(text, ALL)["action"] == "chat"
 
 
 def test_review_asks_whose_data_it_is():
@@ -153,7 +293,7 @@ def test_review_changes_a_field_of_an_own_template_by_its_name(text, fields):
     assert (reply["action"], reply.get("fields")) == ("update", fields)
 
 
-@pytest.mark.parametrize("text", ["Зміни ПІБ орендаря на Петренко Петро", "Зміни IBAN на DE00", "ПІБ: Так Ольга", "Зміни sum", "Зміни sum на", "привіт"])
+@pytest.mark.parametrize("text", ["Зміни ПІБ орендаря на Петренко Петро", "Зміни IBAN на DE00", "ПІБ: Так Ольга", "Зміни sum", "Зміни sum на", "Зміни sum на 700 і city на Одеса", "Зміни city з Ростов на Дону на Одеса", "привіт"])
 def test_review_names_the_fields_of_an_own_template_when_unsure(text):
     reply = demo.review(text, OWN)
     assert reply["action"] == "chat" and "landlord full name, tenant full name, tenant iban, sum" in reply["message"]

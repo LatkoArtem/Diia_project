@@ -15,7 +15,7 @@ def validate_pib_soft(v: str) -> str:
     - Видаляє зайві пробіли.
     - Вимагає хоча б 2 слова.
     """
-    v = v.strip()
+    v = v.strip(' «»„“”"')
     v = re.sub(r'\s+', ' ', v)
     parts = v.split(' ')
 
@@ -30,7 +30,7 @@ def validate_city_soft(v: str) -> str:
     М'яка перевірка міста:
     - Автоматично робить першу літеру великою.
     """
-    v = v.strip()
+    v = v.strip(' «»„“”"')
     if not v:
         raise ValueError("Вкажіть назву міста.")
 
@@ -114,6 +114,8 @@ def validate_ua_phone(v: str | int) -> str:
          # або кидаємо м'яку помилку
          if len(digits) < 10:
              raise ValueError('Номер телефону занадто короткий.')
+         if digits.startswith(('0', '80', '380')):  # український номер, у якому бракує цифри або є зайва
+             raise ValueError(f'Номер телефону має містити 10 цифр, наприклад 0991234567. Ви ввели: {len(digits)}.')
 
     return full_format
 

@@ -9,42 +9,69 @@ from field_metadata import FIELD_METADATA
 from validation import MONTHS
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
-DATE = rf"\d+[./-]\d+[./-]\d{{4,}}|\d+\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?"
-PERIOD = r"(?:\d+|один|одного|два|двох|три|трьох)\s*(?:рок\w*|рік|місяц\w*)"
+DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?)"
+# Число перед «років» не може бути календарним роком («до кінця 2027 року») чи хвостом дробу
+UNIT = r"(?:(?<!\d)(?<!\d[.,])\d{1,3}(?:[.,]\d)?|\b(?:один|одного|два|двох|три|трьох))\s*(?:рок\w*|рік|місяц\w*)"
+PERIOD = rf"{UNIT}(?:\s+(?:(?:та|і|й)\s+)?{UNIT})?"
+NUMBER = r"(?<!\d)\d+"
+DAYS = r"\s*(?:[^\W\d]+\s+)?(?:дн|ден)\w*"
 GENITIVE = {"рік": "року", "роки": "років", "місяць": "місяця", "місяці": "місяців", "один": "одного", "два": "двох", "три": "трьох"}
 PARTY = r"\b(?:замовни|виконав)\w*"
+INDEX = r"(?<!\d)\d{5}(?!\d)"
 
 # Поля обох сторін. Для кодів, телефонів і IBAN навмисно ловимо й значення хибної
-# довжини: тоді користувач побачить пояснення від validation.py.
+# довжини: тоді користувач побачить пояснення від validation.py, а правильне значення
+# другої сторони не посяде місце першої.
 PARTY_PATTERNS = {
-    "phone_number": r"(?<![\d+])(?:\+?38)?[\s(-]*0(?:[\s()-]*\d){9}(?!\d)|(?<!\d)\d{5,9}(?!\d)",
-    "edrpou": r"(?<!\d)\d{6,12}(?!\d)",
-    "iban": r"\bUA(?:\s?\d)+",
+    "phone_number": r"(?<![\d+])(?:\+?38)?[\s(-]*0(?:[\s()-]*\d){9}(?!\d)|(?<![\d+])\+?\d(?:[\s()-]*\d){4,}",
+    "edrpou": r"(?<!\d)\d{3,}(?!\d)",
+    "iban": r"\bUA(?:\s?\d)+|(?<!\w)(?:[^\W\d_]{2}\s?)?\d(?:\s?\d){9,}",
 }
+
+# Підписи, з яких видно, чиє це значення: «Місто: Київ», «ПП Калина», «оплата 5 днів»
+LABELS = {
+    "city": r"\bміст[оаі]\b|\bм(?=[.\s])",
+    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])",
+    "date": r"\bдат[аиу]\b",
+    "date_act_signed": r"\bакт\w*|\bчисл\w*",
+    "money_transfer_deadline": r"\b(?:оплат|переказ|перерахув)\w*|\bдн\w*(?=\s*[:—–-])",
+    "contract_validity_period": r"\b(?:строк|термін|договор)\w*|\bдоговір\b",
+}
+BASIC = "|".join(LABELS[f] for f in ("city", "enterprise", "date"))
+TERMS = "|".join(LABELS[f] for f in ("date_act_signed", "money_transfer_deadline", "contract_validity_period"))
+AFTER_LABEL = rf"(?:[\s.:=—–-]|{PARTY})*+"  # *+ не віддає назад частину підпису, коли значення після нього немає
+# Значення після підпису тягнеться до розділового знака. Якщо в ньому є ще один підпис, межі не видно
+VALUE = rf"((?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
 
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
 KEYWORDS = [
-    (r"єдрпоу|іпн|\bкод", "edrpou"),
+    (r"єдрпоу|іпн|\bкод[ауи]?\b", "edrpou"),
     (r"iban|рахун", "iban"),
     (r"телефон|номер", "phone_number"),
     (r"адрес|індекс", "postal_address_and_zip_code"),
-    (r"\bпіб\b|прізвищ|\bім['’ʼ]", "full_name"),
+    (r"\bпіб\b|прізвищ|\bім['’ʼ]|батьков", "full_name"),
     (r"\bміст", "city"),
     (r"підприємств|компан|\bназв", "enterprise"),
-    (r"\bакт|\bчисл", "date_act_signed"),
     (r"оплат|переказ|перерахув", "money_transfer_deadline"),
+    (r"\bакт|\bчисл(?!\w*\s+дн)", "date_act_signed"),
     (r"строк|термін", "contract_validity_period"),
+    (r"\bдн", "money_transfer_deadline"),
     (r"\bдат", "date"),
 ]
 CONFIRM = r"генеруй|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
 CHANGE = r"\b(?:змін|замін|виправ|онов|постав)\w*"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
-FILLER = r"^(?:(?:піб|поштова|адреса|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
+# Пояснення до назв полів у підсумку: користувач може скопіювати назву разом із ними
+HINTS = r"\s*\((?:в\s\w+\sвідмінку|8 цифр|1-31)\)|,\s*де укладається договір|,\s*без форми власності й лапок|\sз\sіндексом"
+SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
+UNKNOWN = r"\bне\s+(?:знаю|пам)"
+FILLER = r"^(?:(?:піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
+TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
 
 
 def _clean(text):
     text = re.sub(FILLER, "", text.strip(" ,;:—–-"), flags=re.I)
-    return re.sub(r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адреса)?$", "", text, flags=re.I)
+    return "" if re.fullmatch(SMALLTALK, text, re.I) else re.sub(TAIL, "", text, flags=re.I)
 
 
 def _party(text):
@@ -56,15 +83,25 @@ def _party(text):
 def _split(kind, text):
     """Ділить відповідь на значення двох сторін."""
     if kind in PARTY_PATTERNS:
-        return [m[0].strip() for m in re.finditer(PARTY_PATTERNS[kind], text, re.I)]
-    text = re.sub(PARTY, ";", text, flags=re.I)
+        return [m[0].strip(" -") for m in re.finditer(PARTY_PATTERNS[kind], text, re.I)]
+    text = re.sub(rf"\(?{PARTY}\)?", ";", text, flags=re.I)
     if kind == "full_name":
-        parts = [_clean(p) for p in re.split(r"[;,\n]|\s(?:та|і|й)\s", text)]
-        return [p for p in parts if " " in p] or [p for p in parts if p]
+        parts = [p for p in map(_clean, re.split(r"[;,\n]|\s(?:та|і|й)\s", text)) if p]
+        return parts if len({" " in p for p in parts}) < 2 else []  # «Іваненка, Петренко Петро»: де чиє ім'я, не видно
     parts = [p for p in map(_clean, re.split(r"[;\n]", text)) if p]
-    if len(parts) == 1:  # без крапки з комою ділимо перед поштовим індексом
-        parts = [p for p in map(_clean, re.split(r"(?<!\d)(?=\d{5}(?!\d))", text)) if p]
-    return parts
+    if len(parts) == 1 and any(len(re.findall(mark, parts[0], re.I)) > 1 for mark in (INDEX, r"\bм\.")):
+        # Дві адреси без крапки з комою: межу видно, лише коли кожна починається або кожна закінчується індексом
+        address = rf"{INDEX}.+?(?={INDEX}|$)" if re.match(INDEX, parts[0]) else rf".+?{INDEX}"
+        found = re.findall(address, parts[0])
+        parts = [_clean(p) for p in found] if len(found) > 1 and "".join(found) == parts[0] else []
+    return [] if any(re.fullmatch(INDEX, p) for p in parts) else parts  # сам індекс ще не адреса
+
+
+def _assign(values, fields, filled):
+    """Значення без підписів розходяться по полях за порядком, якщо зрозуміло, які саме поля мались на увазі."""
+    if len(values) != len(fields):
+        fields = [f for f in fields if f not in filled]
+    return dict(zip(fields, values)) if len(values) <= len(fields) else {}
 
 
 def _extract_parties(kind, text, fields, filled):
@@ -75,16 +112,16 @@ def _extract_parties(kind, text, fields, filled):
         if len(labels) != len(values) or len(set(labels)) != len(labels) or not set(labels) <= set(by_party):
             return {}
         return {by_party[label]: value for label, value in zip(labels, values)}
-    targets = [f for f in fields if f not in filled]
-    if len(values) == len(fields):
-        targets = fields
-    return dict(zip(targets, values)) if len(values) <= len(targets) else {}
+    return _assign(values, fields, filled)
 
 
 def extract(text: str, fields: list[str], filled=()) -> dict:
     """Значення для полів fields, які вдалося впевнено знайти в тексті."""
     if len(fields) == 1 and fields[0] not in FIELD_METADATA:
         return {fields[0]: text.strip()}  # поле власного шаблону: одне запитання, одна відповідь
+    if re.search(UNKNOWN, text, re.I):
+        return {}
+    text = re.sub(HINTS, "", text, flags=re.I)
     for _, kind in KEYWORDS:
         if fields and all(kind in f and _party(f) for f in fields):
             return _extract_parties(kind, text, fields, filled)
@@ -94,23 +131,40 @@ def extract(text: str, fields: list[str], filled=()) -> dict:
     def take(field, pattern):
         nonlocal rest
         if field in fields and field not in found and (m := re.search(pattern, rest, re.I)):
-            found[field] = next((g for g in m.groups() if g), m[0]).strip()
+            found[field] = re.sub(TAIL, "", next((g for g in m.groups() if g), m[0]).strip(), flags=re.I)
             rest = rest[:m.start()] + ";" + rest[m.end():]
 
-    take("date", DATE)
-    take("enterprise", r"[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w)")
-    take("enterprise", r"(?:підприємств\w*|\bПП|\bТОВ)\s+([^,;\n]+)")
-    take("city", r"(?:\bм\.|\bміст[оаі]\b)\s*([^,;\n]+)")
-    take("contract_validity_period", PERIOD)
-    take("money_transfer_deadline", r"(\d+)\s*(?:\w+\s+)?(?:дн|ден)\w*")
-    take("date_act_signed", r"(\d+)\D{0,4}\s*числ\w*")
-    take("date_act_signed", r"\d+")
-    take("money_transfer_deadline", r"\d+")
+    def guess(candidates, values):
+        found.update(_assign(values, [f for f in candidates if f in fields and f not in found], filled))
 
-    words = [w for w in map(_clean, re.split(r"[;,\n]", rest)) if w]
-    for field in ("city", "enterprise"):
-        if field in fields and field not in found and field not in filled and words:
-            found[field] = words.pop(0)
+    take("date", rf"(?:{LABELS['date']}[^\d,;\n]*)?({DATE})")
+    rest = re.sub(rf"{DATE}|(?<!\d)\d{{4,}}\s*р(?:ок\w*|\.)", ";", rest, flags=re.I)  # зайва дата не є ні числом, ні строком
+
+    company = rf"(?:(?:{LABELS['enterprise']}){AFTER_LABEL})"
+    take("enterprise", rf"{company}*+(?:[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w))")
+    take("enterprise", rf"{company}++{VALUE}")
+    take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}{VALUE}")
+    take("enterprise", rf"{company}++{VALUE}")  # «підприємство Калина місто Київ»: межу видно лише тепер
+
+    # Решту розкладаємо за порядком, але не тоді, коли лишився підпис: значення при ньому не розпізнано
+    words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w]
+    if not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found) and ":" not in "".join(words):
+        guess(["city", "enterprise"], words)
+
+    rest = re.sub(rf"{NUMBER}\s*[–-]\s*\d+", ";", rest)  # «5-7 днів»: котре з двох, не вгадуємо
+    take("contract_validity_period", PERIOD)
+    take("date_act_signed", rf"({NUMBER})[^\d,;\n]{{0,4}}\s*числ\w*")
+    gap = rf"(?:(?!{TERMS})[^\d,;\n])*"
+    for field in ("money_transfer_deadline", "date_act_signed"):
+        take(field, rf"({NUMBER})(?:{DAYS})?\s+(?:на\s+)?(?:{LABELS[field]})(?!{gap}\d)")  # «5 днів на оплату»
+        take(field, rf"(?:{LABELS[field]}){gap}(\d+)")  # «оплата: 5 днів»
+    take("contract_validity_period", rf"(?:{LABELS['contract_validity_period']}){gap}(\d+{DAYS})")
+    if "money_transfer_deadline" in fields and "money_transfer_deadline" not in filled:
+        take("money_transfer_deadline", rf"({NUMBER}){DAYS}")
+    take("contract_validity_period", rf"{NUMBER}{DAYS}")
+
+    if len(fields) == 1 or not re.search(TERMS, rest, re.I):
+        guess(["date_act_signed", "money_transfer_deadline"], re.findall(r"\d+", rest))
 
     if period := found.get("contract_validity_period"):
         found["contract_validity_period"] = re.sub(r"[а-яіїєґ]+", lambda m: GENITIVE.get(m[0].lower(), m[0]), period)
@@ -136,6 +190,22 @@ def _review_help(all_fields):
     return {"action": "chat", "message": f"Напишіть «Генеруй» або {how}"}
 
 
+def _new_value(text, change):
+    """
+    Нове значення з тексту після назви поля: «на 7», «з 5 на 7» або «: 7». None, якщо ні «на», ні
+    двокрапки немає. Порожньо, якщо незрозуміло, котре «на» стоїть перед новим значенням.
+    """
+    for m in re.finditer(r"(?<!\S)на(?!\S)|:", text, re.I):
+        name = re.sub(rf"\([^)]*\)|{PARTY}", "", text[:m.start()], flags=re.I)
+        old = re.search(r"\d|\b(?:з|із|зі)\s|\b[А-ЯІЇЄҐ][а-яіїєґ]", name)  # між назвою і «на» вже є якесь значення
+        new = text[m.end():].strip()
+        if not old:
+            return new
+        if change and m[0] != ":":
+            return "" if re.search(r"\sна\s", new, re.I) else new
+    return None
+
+
 def _named_field(text, all_fields):
     """
     Поле, назване так, як у шаблоні («total_sum» або «total sum»), і значення після назви.
@@ -149,9 +219,35 @@ def _named_field(text, all_fields):
     before, after = text[:start], text[-end:]
     if re.search(r"\sна\s", before):  # це вже частина нового значення іншого поля
         return None, None
-    # «Зміни sum з 500 на 700» або коротко: «sum 700», «sum: 700»
-    skipped = r"[^:]*?" if re.search(CHANGE, before, re.I) else ""
-    return field, re.match(rf"(?:{skipped}\s+на(?:\s|$)|[\s:=—–-]*)(.*)", after, re.I | re.S)[1].strip()
+    value = _new_value(after, re.search(CHANGE, before, re.I))
+    if value is None:
+        value = re.sub(r"^[\s=—–-]+", "", after).strip()
+    if any(re.search(rf"(?<!\w){name}\s+на\s", value, re.I) for name in names.values()):
+        value = ""  # два поля в одному реченні
+    return field, value
+
+
+def _described_field(text, all_fields):
+    """
+    Поля вбудованого шаблону, названі українським словом, і нове значення. Полів кілька, якщо не сказано, чиї це дані.
+    Чуже поле з власного шаблону вгадувати не можна: «ПІБ» може бути ім'ям будь-якої зі сторін.
+    """
+    text = re.sub(HINTS, "", text, flags=re.I)
+    text = re.sub(r"(\b(?:дн|строк|термін)\w*)\s+на\s+(?=оплат|переказ|перерахув)", r"\1 ", text, flags=re.I)  # «днів на оплату»
+    name = re.split(r"(?<!\S)на(?!\S)|:", text, maxsplit=1, flags=re.I)[0]  # слова з нового значення поля не називають
+    pattern, kind = next(((p, k) for p, k in KEYWORDS if re.search(p, name, re.I)), (None, None))
+    parties = {_party(m[0]) for m in re.finditer(PARTY, text, re.I)}
+    fields = [f for f in all_fields if kind and f in FIELD_METADATA and (f == kind or (kind != "date" and kind in f))
+              and (not parties or _party(f) in parties | {None})]
+    if not fields:
+        return [], None
+    label = re.search(rf"(?:(?:{pattern})[\w'’ʼ]*(?:[\s,]+(?:(?:та|і|й|по)\s+)*)?)+", text, re.I)
+    value = _new_value(text[label.end():], re.search(CHANGE, text, re.I))
+    if value is None:  # «ПІБ виконавця Сидоренко Сидір». Решту значень extract сам знайде в цілому реченні
+        value = text[label.end():] if kind in ("full_name", "postal_address_and_zip_code") else text
+    if re.search(rf"(?:{'|'.join(p for p, _ in KEYWORDS)})\w*(?:\s+{PARTY})?\s+на\s", value, re.I):
+        value = ""  # два поля в одному реченні
+    return fields, value
 
 
 def review(text: str, all_fields: list[str]) -> dict:
@@ -160,28 +256,19 @@ def review(text: str, all_fields: list[str]) -> dict:
         return _review_help(all_fields)
     field, value = _named_field(text, all_fields)
     if not field:
-        # За українськими словами впізнаємо лише поля, описані у FIELD_METADATA. Чуже поле
-        # з власного шаблону вгадувати не можна: «ПІБ» може бути ім'ям будь-якої зі сторін.
-        kind = next((kind for pattern, kind in KEYWORDS if re.search(pattern, text, re.I)), None)
-        parties = {_party(m[0]) for m in re.finditer(PARTY, text, re.I)}
-        fields = [f for f in all_fields if kind and f in FIELD_METADATA and (f == kind or (kind != "date" and kind in f))
-                  and (not parties or _party(f) in parties | {None})]
-        if not kind and re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I):
+        if (re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I)
+                and not any(re.search(pattern, text, re.I) for pattern, _ in KEYWORDS)):
             return {"action": "generate", "message": "Чудово! Генерую документ..."}
-        if not fields:
-            return _review_help(all_fields)
+        fields, value = _described_field(text, all_fields)
         if len(fields) > 1:
             return {"action": "chat", "message": "Уточніть, будь ласка: дані замовника чи виконавця?"}
-
-        field, value = fields[0], re.split(r"\sна\s", text, maxsplit=1)[-1]
-        if value == text:  # без «на»: прибираємо дієслово й назву поля
-            value = re.sub(rf"^\s*{CHANGE}\s+", "", text, flags=re.I)
-            value = re.sub(PARTY, "", value, flags=re.I)
+        field = fields[0] if fields else None
 
     if not value:
         return _review_help(all_fields)
-    found = extract(value, [field])
-    if not found:
-        return _ask_again([field])
     label = FIELD_METADATA[field]["description"] if field in FIELD_METADATA else field.replace("_", " ")
+    found = extract(value, [field])
+    if not found:  # значення без назви поля на цьому етапі не впізнати, тому просимо все одним реченням
+        return {"action": "chat", "message": f"Не вдалося розпізнати нове значення. Напишіть назву поля і значення разом. {label}, "
+                                             f"приклад значення: {FIELD_METADATA[field]['example']}"}
     return {"action": "update", "fields": found, "message": f"Змінюю: {label}."}
