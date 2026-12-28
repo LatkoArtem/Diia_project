@@ -1,27 +1,28 @@
-import os
-import re
-import json
-from groq import Groq
+import logging
+
 from docx import Document
-from dotenv import load_dotenv
+from sqlalchemy.orm.attributes import flag_modified
+
+import field_groups
+import llm
 import models
+import services
 
-# Завантажуємо налаштування
-load_dotenv()
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-MODEL_NAME = "llama-3.1-8b-instant"
+logger = logging.getLogger("uvicorn")
 
-def extract_placeholders(text):
-    """Знаходить {{KEY}} у тексті"""
-    return [m.strip() for m in re.findall(r"\{\{(.*?)\}\}", text)]
+# Тут ви прописуєте, як називати кожен файл для користувача
+TEMPLATE_NAMES = {
+    "nadannya_poslug": "Договір надання послуг (ФОП)",
+    "nda": "Угода про нерозголошення (NDA)",
+    "rent_apartment": "Договір оренди квартири",
+    # Додавайте нові файли сюди
+}
 
-def ask_llm_about_slot(client, key: str):
+def ask_llm_about_slot(key: str) -> dict:
     """
     Бере системний КЛЮЧ, очищує його перед LLM, і генерує
-    ідеальне запитання для користувача.
+    ідеальне запитання для користувача. Без моделі запитання просте: "Введіть <назва поля>".
     """
-    key = key.strip()
-
     processed_key = key.replace("_", " ").title()
 
     prompt = f"""
@@ -52,102 +53,42 @@ JSON: {{"question": "Вкажіть суму платежу"}}
 PHRASE: "{processed_key}"
 JSON:
 """
-    try:
-        response = client.chat.completions.create(
-            model=MODEL_NAME,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1,
-            response_format={"type": "json_object"}
-        )
-        raw = response.choices[0].message.content.strip()
-        data = json.loads(raw)
+    if llm.is_configured():
+        try:
+            question = llm.ask_json([{"role": "user", "content": prompt}], temperature=0.1).get("question")
+            if question:
+                return {"question": str(question)}
+        except Exception as e:
+            logger.warning("Запитання для поля %s не згенеровано: %s", key, type(e).__name__)
 
-        if "question" not in data or not data["question"]:
-             data = {"question": f"Введіть {processed_key.lower()}"}
-
-    except Exception as e:
-        print(f"LLM error for {key}: {e}")
-        data = {"question": f"Введіть {processed_key.lower()}"}
-
-    return data
-
-def generate_json_schema_for_docx(docx_path):
-    """Генерує повну JSON схему для файлу"""
-    if not GROQ_API_KEY:
-        print("⚠️ SKIPPING AI GENERATION: No GROQ_API_KEY found in .env")
-        return {}
-
-    client = Groq(api_key=GROQ_API_KEY)
-    doc = Document(docx_path)
-    all_keys = set()
-
-    for para in doc.paragraphs:
-        all_keys.update(extract_placeholders(para.text))
-    for table in doc.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                for para in cell.paragraphs:
-                    all_keys.update(extract_placeholders(para.text))
-
-    print(f"🤖 AI аналізує {os.path.basename(docx_path)}... Знайдено {len(all_keys)} полів.")
-
-    slots = {}
-    for key in all_keys:
-        # 'key' тут - це ОРИГІНАЛЬНИЙ ключ (напр. "DIRECTOR_FULL_NAME")
-        info = ask_llm_about_slot(client, key)
-
-        # 4. Зберігаємо результат під ОРИГІНАЛЬНИМ ключем
-        slots[key] = info
-
-    return slots
+    return {"question": f"Введіть {processed_key.lower()}"}
 
 def run_auto_import(db):
-    """Головна функція: шукає файли і додає в БД"""
-    folder = "storage/templates"
-    if not os.path.exists(folder):
-        os.makedirs(folder)
+    """Під час кожного старту узгоджує базу з .docx у папці шаблонів: додає нові файли й оновлює поля змінених"""
+    for path in sorted(services.TEMPLATES_DIR.glob("*.docx")):
+        if path.name.startswith("~$"):
+            continue
+        try:
+            import_template(db, path)
+        except Exception:  # один зіпсований файл не має зупиняти решту
+            db.rollback()
+            logger.exception("Не вдалося прочитати шаблон %s", path.name)
 
-    # === 1. СЛОВНИК НАЗВ ===
-    # Тут ви прописуєте, як називати кожен файл для користувача
-    TEMPLATE_NAMES = {
-        "nadannya_poslug": "Договір надання послуг (ФОП)",
-        "nda": "Угода про нерозголошення (NDA)",
-        "rent_apartment": "Договір оренди квартири",
-        # Додавайте нові файли сюди
+def import_template(db, path):
+    code = path.stem  # код шаблону = назва файлу без .docx
+    template = db.query(models.ContractTemplate).filter_by(code=code).first()
+    known = template.json_schema if template else {}
+    described = field_groups.get_all_required_fields(code)  # для цих полів запитання написано вручну
+    json_schema = {
+        key: known.get(key) or ask_llm_about_slot(key)
+        for key in services.find_placeholders(Document(path)) if key not in described
     }
-
-    # Перебираємо всі .docx файли в папці
-    for filename in os.listdir(folder):
-        if not filename.endswith(".docx"):
-            continue
-
-        # Код шаблону = назва файлу без .docx (напр. "nadannya_poslug")
-        code = os.path.splitext(filename)[0]
-
-        # Перевіряємо, чи вже є такий шаблон в базі
-        existing = db.query(models.ContractTemplate).filter_by(code=code).first()
-        if existing:
-            continue
-
-        print(f"🆕 Новий файл знайдено: {filename}. Імпортуємо...")
-
-        full_path = os.path.join(folder, filename)
-
-        # 1. Генеруємо питання через AI
-        json_schema = generate_json_schema_for_docx(full_path)
-
-        # === 2. ВИЗНАЧАЄМО НАЗВУ ===
-        # Якщо код є в нашому словнику - беремо українську назву.
-        # Якщо немає - просто робимо красиву назву з файлу.
-        nice_name = TEMPLATE_NAMES.get(code, code.replace("_", " ").title())
-
-        # 3. Записуємо в Базу Даних
-        new_template = models.ContractTemplate(
-            name=nice_name,  # <--- Ось тут тепер буде українська назва
-            code=code,
-            json_schema=json_schema,
-            docx_path=full_path
-        )
-        db.add(new_template)
-        db.commit()
-        print(f"✅ Успішно додано: {nice_name}")
+    if not template:
+        name = TEMPLATE_NAMES.get(code, code.replace("_", " ").title())
+        db.add(models.ContractTemplate(name=name, code=code, json_schema=json_schema))
+        logger.info("Додано шаблон %s", path.name)
+    elif list(known) != list(json_schema):
+        template.json_schema = json_schema
+        flag_modified(template, "json_schema")  # без цього зміну самого порядку полів не буде записано
+        logger.info("Оновлено поля шаблону %s", path.name)
+    db.commit()

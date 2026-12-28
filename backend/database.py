@@ -1,14 +1,16 @@
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+import os
+from pathlib import Path
 
-# --- ЗМІНА: Використовуємо SQLite (файл contracts.db створиться сам) ---
-SQLALCHEMY_DATABASE_URL = "sqlite:///./contracts.db"
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+load_dotenv()
+
+DATABASE_FILE = Path(os.getenv("DATABASE_FILE") or Path(__file__).resolve().parent / "contracts.db").resolve()
 
 # connect_args={"check_same_thread": False} - це обов'язково для SQLite
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
-)
+engine = create_engine(f"sqlite:///{DATABASE_FILE.as_posix()}", connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

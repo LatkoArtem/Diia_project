@@ -36,9 +36,23 @@ const styles = `
     text-align: left;
   }
 
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .demo-banner {
+    padding: 10px 24px;
+    background: #FEF3C7;
+    color: #78350F;
+    font-size: 0.9rem;
+    text-align: center;
+  }
+
   /* Initial Welcome Screen (Screen 1) */
   .initial-welcome {
-    min-height: 100vh;
+    flex: 1;
     display: flex;
     flex-direction: column;
     padding: 40px 24px 100px 24px;
@@ -108,7 +122,7 @@ const styles = `
 
   /* Document Selection Screen (Screen 2) */
   .selection-screen {
-    min-height: 100vh;
+    flex: 1;
     display: flex;
     flex-direction: column;
     padding: 40px 24px;
@@ -145,6 +159,8 @@ const styles = `
     border-radius: 16px; 
     cursor: pointer; 
     transition: all 0.2s ease;
+    text-align: left;
+    font: inherit;
   }
   
   .card:hover { 
@@ -170,17 +186,12 @@ const styles = `
   /* Chat Screen (Screen 3) */
   .chat-container {
     width: 100%;
-    min-height: 100vh;
+    flex: 1;
     background: #E5E9EC;
     display: flex;
     flex-direction: column;
   }
   
-  .chat-container.with-preview {
-    max-width: 50%;
-    box-shadow: 2px 0 20px rgba(0,0,0,0.1);
-  }
-
   .app-header { 
     padding: 20px 24px; 
     border-bottom: 1px solid #D1D5DB; 
@@ -189,9 +200,6 @@ const styles = `
     text-align: center; 
     color: #000;
     background: #E5E9EC;
-    position: sticky;
-    top: 0;
-    z-index: 100;
   }
 
   .messages-area { 
@@ -214,6 +222,7 @@ const styles = `
     border-radius: 16px; 
     font-size: 0.95rem; 
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     line-height: 1.5;
     animation: slideIn 0.3s ease-out;
   }
@@ -275,6 +284,7 @@ const styles = `
   
   input { 
     flex: 1; 
+    min-width: 0;
     padding: 14px 18px; 
     border: 1px solid #D1D5DB; 
     border-radius: 24px; 
@@ -312,6 +322,12 @@ const styles = `
     transform: none;
   }
 
+  .example-button {
+    background: white;
+    color: #000;
+    border: 1px solid #D1D5DB;
+  }
+
   .download-link {
     display: inline-block;
     background: #000;
@@ -336,18 +352,29 @@ const styles = `
     .card {
       padding: 20px;
     }
+    .message {
+      max-width: 85%;
+    }
+    .input-area {
+      gap: 8px;
+      padding: 16px;
+    }
+    .input-area button {
+      padding: 0 14px;
+      font-size: 0.9rem;
+    }
   }
 `;
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+const APP_NAME = "Contract AI Builder";
 
 function App() {
   const [step, setStep] = useState("welcome");
   const [templates, setTemplates] = useState([]);
+  const [demo, setDemo] = useState(false);
+  const [serverDown, setServerDown] = useState(false);
   const [sessionId, setSessionId] = useState(null);
-
-  // Зберігаємо код шаблону для AI в режимі перевірки
-  const [currentTemplateCode, setCurrentTemplateCode] = useState(null);
 
   const [fieldGroups, setFieldGroups] = useState([]);
   const [currentGroupIndex, setCurrentGroupIndex] = useState(0);
@@ -363,25 +390,42 @@ function App() {
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
-    fetch(`${API_URL}/templates`)
-      .then((r) => r.json())
-      .then(setTemplates)
-      .catch((e) => console.error("API Error", e));
+    const load = (path) => fetch(`${API_URL}${path}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+    Promise.all([load("/config"), load("/templates")])
+      .then(([config, list]) => {
+        setDemo(config.demo);
+        setTemplates(list);
+      })
+      .catch((e) => {
+        console.error("API Error", e);
+        setServerDown(true);
+      });
   }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const describeError = async (response, fallback) => {
+    const { detail } = await response.json();
+    if (detail?.validation_errors) {
+      return "Помилка перевірки:\n" + detail.validation_errors.map((e) => `${e.label}: ${e.message}`).join("\n");
+    }
+    if (detail?.missing_fields) {
+      // Так буває, якщо файл шаблону змінили, поки ця розмова була відкрита
+      return `У шаблоні є поля без відповіді: ${detail.missing_fields.join(", ")}. Напишіть кожне окремо, наприклад «${detail.missing_fields[0]}: значення», а потім «Генеруй».`;
+    }
+    return fallback;
+  };
+
   const startSession = async (template) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/start_session?template_code=${template.code}`, { method: "POST" });
+      const res = await fetch(`${API_URL}/start_session?template_code=${encodeURIComponent(template.code)}`, { method: "POST" });
       if (!res.ok) throw new Error("Server error");
       const data = await res.json();
 
       setSessionId(data.session_id);
-      setCurrentTemplateCode(template.code);
 
       setFieldGroups(data.field_groups || []);
       setCurrentGroupIndex(0);
@@ -409,7 +453,8 @@ function App() {
 
     try {
       // Підготовка історії чату (потрібна і для збору, і для перевірки)
-      const chatHistory = messages.map((m) => ({
+      const dialogue = messages.filter((m) => m.type === "bot" || m.type === "user");
+      const chatHistory = dialogue.map((m) => ({
         role: m.type === "bot" ? "assistant" : "user",
         content: m.text,
       }));
@@ -425,7 +470,6 @@ function App() {
             session_id: sessionId,
             user_message: text,
             chat_history: chatHistory, // <--- Передаємо історію!
-            template_code: currentTemplateCode,
           }),
         });
         const aiData = await res.json();
@@ -455,7 +499,8 @@ function App() {
               const summaryData = await summaryRes.json();
               setMessages((prev) => [...prev, { type: "bot", text: summaryData.summary }]);
             } else {
-              setMessages((prev) => [...prev, { type: "error", text: "Помилка при оновленні даних." }]);
+              const errorText = await describeError(saveRes, "Дані не прийнято.");
+              setMessages((prev) => [...prev, { type: "error", text: errorText }]);
             }
           } else {
             // Якщо action="update", але полів немає (AI просто каже "Добре, змінюю", але ще не знає на що)
@@ -489,9 +534,9 @@ function App() {
 
       const aiData = await res.json();
 
-      if (aiData.action === "chat") {
+      if (aiData.action !== "extract") {
         setMessages((prev) => [...prev, { type: "bot", text: aiData.message }]);
-      } else if (aiData.action === "extract") {
+      } else {
         if (aiData.message) {
           setMessages((prev) => [...prev, { type: "bot", text: aiData.message }]);
         }
@@ -499,26 +544,23 @@ function App() {
         const saveRes = await fetch(`${API_URL}/session/${sessionId}/answer`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(aiData.fields),
+          body: JSON.stringify(aiData.fields || {}),
         });
 
         if (!saveRes.ok) {
-          const errorJson = await saveRes.json();
-          let errorText = "Дані не прийнято.";
-          if (errorJson.detail && errorJson.detail.validation_errors) {
-            errorText = errorJson.detail.validation_errors.map((e) => `🔴 ${e.field}: ${e.message}`).join("\n");
-          }
+          const errorText = await describeError(saveRes, "Дані не прийнято.");
           setMessages((prev) => [
             ...prev,
-            { type: "error", text: `Помилка перевірки:\n${errorText}` },
+            { type: "error", text: errorText },
             { type: "bot", text: "Спробуйте, будь ласка, ввести ці дані ще раз коректно." },
           ]);
         } else {
-          // === ТУТ ПОВЕРНУТО ПОВІДОМЛЕННЯ ПРО УСПІШНИЙ ЗАПИС ===
-          setMessages((prev) => [...prev, { type: "system", text: "Дані записано ✓" }]);
+          const saveData = await saveRes.json();
+          if (saveData.status === "updated") {
+            setMessages((prev) => [...prev, { type: "system", text: "Дані записано ✓" }]);
+          }
 
           // Перевіряємо, чи заповнена поточна група
-          const saveData = await saveRes.json();
           const currentAnswers = saveData.current_answers || {};
           const updatedFields = saveData.updated_fields || [];
 
@@ -536,7 +578,7 @@ function App() {
               });
               const clarifyData = await clarifyRes.json();
               setMessages((prev) => [...prev, { type: "bot", text: clarifyData.message }]);
-            } catch (err) {
+            } catch {
               setMessages((prev) => [
                 ...prev,
                 { type: "bot", text: `Будь ласка, доповніть: ${missingFields.join(", ")}` },
@@ -550,7 +592,7 @@ function App() {
               setCurrentGroupIndex(nextIdx);
               const nextGroup = fieldGroups[nextIdx];
               setTimeout(() => {
-                setMessages((prev) => [...prev, { type: "bot", text: nextGroup.prompt || nextGroup.initial_prompt }]);
+                setMessages((prev) => [...prev, { type: "bot", text: nextGroup.prompt }]);
               }, 600);
             } else {
               // === ВСІ ГРУПИ ПРОЙДЕНО -> ВМИКАЄМО РЕЖИМ ПЕРЕВІРКИ ===
@@ -573,7 +615,7 @@ function App() {
       const res = await fetch(`${API_URL}/session/${sessionId}/formatted_summary`);
       const data = await res.json();
       setMessages((prev) => [...prev, { type: "bot", text: data.summary }]);
-    } catch (e) {
+    } catch {
       setMessages((prev) => [...prev, { type: "error", text: "Не вдалося завантажити підсумок." }]);
     }
   };
@@ -584,11 +626,15 @@ function App() {
       const res = await fetch(`${API_URL}/session/${sessionId}/generate`, { method: "POST" });
       if (res.ok) {
         setDownloadUrl(sessionId);
-        setMessages((prev) => [...prev, { type: "bot", text: "Готово! Натисніть кнопку нижче." }]);
+        setMessages((prev) => [
+          ...prev,
+          { type: "bot", text: "Готово! Натисніть кнопку нижче. Перед підписанням покажіть документ юристу." },
+        ]);
       } else {
-        throw new Error("Generation failed");
+        const errorText = await describeError(res, "Не вдалося згенерувати файл.");
+        setMessages((prev) => [...prev, { type: "error", text: errorText }]);
       }
-    } catch (e) {
+    } catch {
       setMessages((prev) => [...prev, { type: "error", text: "Не вдалося згенерувати файл." }]);
     }
   };
@@ -596,7 +642,11 @@ function App() {
   const handleDownload = async () => {
     try {
       const res = await fetch(`${API_URL}/session/${downloadUrl}/generate`, { method: "POST" });
-      if (!res.ok) throw new Error("Download failed");
+      if (!res.ok) {
+        const errorText = await describeError(res, "Помилка завантаження файлу.");
+        setMessages((prev) => [...prev, { type: "error", text: errorText }]);
+        return;
+      }
 
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
@@ -609,30 +659,45 @@ function App() {
       window.URL.revokeObjectURL(url);
 
       setMessages((prev) => [...prev, { type: "system", text: "Файл завантажено ✓" }]);
-    } catch (e) {
+    } catch {
       setMessages((prev) => [...prev, { type: "error", text: "Помилка завантаження файлу." }]);
     }
   };
 
+  // У демо вигадану відповідь можна підставити однією кнопкою
+  const example = demo && !downloadUrl && (isReviewMode ? "Генеруй" : fieldGroups[currentGroupIndex]?.example);
+
   return (
     <div className="container">
       <style>{styles}</style>
+
+      <div className="top-bar">
+        {demo && (
+          <div className="demo-banner" role="status">
+            Демо-режим: мовну модель не підключено, відповіді розбирають прості правила.
+          </div>
+        )}
+        {step === "chat" && <div className="app-header">{APP_NAME}</div>}
+      </div>
 
       {/* Screen 1: Initial Welcome */}
       {step === "welcome" && (
         <div className="initial-welcome">
           <div className="welcome-content">
             <div className="welcome-greeting">
-              <h1>Вітаємо в Дія.Контракт 👋</h1>
+              <h1>{APP_NAME}</h1>
               <p className="welcome-description">
-                Створюйте юридичні документи швидко та легко за допомогою штучного інтелекту.
+                Заповнюйте шаблони договорів у розмові: відповідайте на запитання, перевірте дані й завантажте готовий
+                документ DOCX.
               </p>
               <p className="welcome-description">
-                Дія.Контракт — це інструмент, який допомагає вам заповнювати шаблони документів у розмовному режимі.
-                Просто відповідайте на запитання, і система автоматично створить готовий документ у форматі DOCX.
+                {demo
+                  ? "Ваші відповіді зберігаються в базі цього сервера й нікуди не надсилаються."
+                  : "Ваші відповіді зберігаються в базі цього сервера й надсилаються постачальнику мовної моделі."}{" "}
+                Не вводьте справжніх персональних даних, якщо не довіряєте власнику сервера.
               </p>
               <p className="welcome-description">
-                Всі ваші дані зберігаються конфіденційно та використовуються виключно для створення документа.
+                Це не юридична порада. Перед підписанням покажіть документ юристу.
               </p>
             </div>
           </div>
@@ -649,13 +714,19 @@ function App() {
         <div className="selection-screen">
           <div className="selection-header">
             <h1>Оберіть тип документа</h1>
+            {serverDown && (
+              <p role="alert">
+                Немає зв&apos;язку із сервером {API_URL}. Перевірте, чи він працює і чи є адреса {window.location.origin} у його
+                змінній CORS_ORIGINS, а потім оновіть сторінку.
+              </p>
+            )}
           </div>
           <div className="templates-grid">
             {templates.map((t) => (
-              <div key={t.id} className="card" onClick={() => startSession(t)}>
+              <button key={t.id} className="card" onClick={() => startSession(t)} disabled={loading}>
                 <h3>{t.name}</h3>
                 <p>Натисніть, щоб розпочати заповнення</p>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -664,11 +735,11 @@ function App() {
       {/* Screen 3: Chat Interface */}
       {step === "chat" && (
         <div className="chat-container">
-          <div className="app-header">Дія.Контракт</div>
           <div className="messages-area">
             {messages.map((m, i) => (
               <div key={i} className={`message ${m.type}`}>
-                {m.text}
+                {/* Модель може не повернути текст. **Жирний** буває в підсумку */}
+                {(m.text || "Не вдалося отримати відповідь. Спробуйте ще раз.").split("**").map((part, k) => (k % 2 ? <b key={k}>{part}</b> : part))}
               </div>
             ))}
             {downloadUrl && (
@@ -685,7 +756,14 @@ function App() {
             <div ref={messagesEndRef} />
           </div>
           <div className="input-area">
+            {example && !inputValue && (
+              <button className="example-button" onClick={() => setInputValue(example)} disabled={loading}>
+                Приклад
+              </button>
+            )}
             <input
+              aria-label="Ваша відповідь"
+              maxLength={4000}
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
