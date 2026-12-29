@@ -5,7 +5,7 @@
 """
 import re
 
-from field_metadata import FIELD_METADATA
+from field_metadata import FIELD_METADATA, get_title
 from validation import MONTHS
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
@@ -204,9 +204,13 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
 
 def _ask_again(fields):
     examples = "; ".join(FIELD_METADATA[f]["example"] for f in fields if f in FIELD_METADATA)
-    return {"action": "chat", "message": "Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
-                                         + (f"Наприклад: {examples}." if examples else "Напишіть лише значення, без запитань.")
-                                         + " Попередні відповіді можна змінити на останньому кроці, коли з'явиться список усіх полів."}
+    return {"action": "chat", "message": {
+        "uk": "Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
+              + (f"Наприклад: {examples}." if examples else "Напишіть лише значення, без запитань.")
+              + " Попередню відповідь можна змінити в самому договорі: натисніть на неї.",
+        "en": "I could not read this answer: the demo understands only simple wording in Ukrainian. "
+              + (f"For example: {examples}." if examples else "Write the value only, without questions.")
+              + " To change an earlier answer, click it in the contract."}}
 
 
 def collect(text: str, fields: list[str], filled) -> dict:
@@ -218,10 +222,13 @@ def collect(text: str, fields: list[str], filled) -> dict:
 
 def _review_help(all_fields):
     if set(all_fields) == set(FIELD_METADATA):
-        how = "вкажіть, що змінити. Наприклад: «Зміни дату на 20 січня 2027 року» або «Телефон замовника +380 00 000 00 03»."
+        uk = "вкажіть, що змінити. Наприклад: «Зміни дату на 20 січня 2027 року» або «Телефон замовника +380 00 000 00 03»."
+        en = "say what to change. For example: «Зміни дату на 20 січня 2027 року» (change the date to 20 January 2027)."
     else:  # у власному шаблоні поля відомі лише за назвами
-        how = "«Зміни <назва поля> на <нове значення>». Назви полів: " + ", ".join(f.replace("_", " ") for f in all_fields) + "."
-    return {"action": "chat", "message": f"Напишіть «Генеруй» або {how}"}
+        names = ", ".join(f.replace("_", " ") for f in all_fields)
+        uk = f"«Зміни <назва поля> на <нове значення>». Назви полів: {names}."
+        en = f"«Зміни <field> на <new value>» (change <field> to <new value>). Fields: {names}."
+    return {"action": "chat", "message": {"uk": f"Напишіть «Генеруй» або {uk}", "en": f"Write «Генеруй» (make the document), or {en}"}}
 
 
 def _new_value(text, change):
@@ -292,17 +299,21 @@ def review(text: str, all_fields: list[str]) -> dict:
     if not field:
         if (re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I)
                 and not any(re.search(pattern, text, re.I) for pattern, _ in KEYWORDS)):
-            return {"action": "generate", "message": "Чудово! Генерую документ..."}
+            return {"action": "generate", "message": {"uk": "Створюю документ.", "en": "Making the document."}}
         fields, value = _described_field(text, all_fields)
         if len(fields) > 1:
-            return {"action": "chat", "message": "Уточніть, будь ласка: дані замовника чи виконавця?"}
+            return {"action": "chat", "message": {
+                "uk": "Уточніть, будь ласка: дані замовника чи виконавця?",
+                "en": "Whose data is it: the customer's (замовника) or the contractor's (виконавця)?"}}
         field = fields[0] if fields else None
 
     if not value:
         return _review_help(all_fields)
-    label = FIELD_METADATA[field]["description"] if field in FIELD_METADATA else field.replace("_", " ")
+    title = get_title(field)
     found = extract(value, [field])
     if not found:  # значення без назви поля на цьому етапі не впізнати, тому просимо все одним реченням
-        return {"action": "chat", "message": f"Не вдалося розпізнати нове значення. Напишіть назву поля і значення разом. {label}, "
-                                             f"приклад значення: {FIELD_METADATA[field]['example']}"}
-    return {"action": "update", "fields": found, "message": f"Змінюю: {label}."}
+        example = FIELD_METADATA[field]["example"]
+        return {"action": "chat", "message": {
+            "uk": f"Не вдалося розпізнати нове значення. Напишіть назву поля і значення разом. {title['uk']}, приклад значення: {example}",
+            "en": f"I could not read the new value. Write the field and the value together. {title['en']}, for example: {example}"}}
+    return {"action": "update", "fields": found, "message": {"uk": f"Змінюю: {title['uk']}.", "en": f"Changing: {title['en']}."}}

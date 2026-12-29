@@ -1,4 +1,4 @@
-"""Повний діалог через HTTP: ті самі запити, що їх надсилає frontend/src/App.jsx."""
+"""Повний діалог через HTTP: ті самі запити, що їх надсилає інтерфейс."""
 import io
 import json
 import threading
@@ -39,13 +39,10 @@ def document_text(response):
 def test_demo_dialogue_from_greeting_to_docx(client, session):
     assert client.get("/config").json() == {"demo": True}
     assert [t["code"] for t in client.get("/templates").json()] == ["nadannya_poslug"]
-    assert "Договір надання послуг" in session["start_message"]
+    assert session["name"] == {"uk": "Договір надання юридичних послуг", "en": "Contract for legal services"}
 
     fill_everything(client, session)
     url = f"/session/{session['session_id']}"
-    summary = client.get(f"{url}/formatted_summary").json()["summary"]
-    assert summary.index("**Львів**") < summary.index("**15.01.2027**") < summary.index("**+380000000002**")
-
     reply = say(client, session, "Зміни дату на 20 січня 2027 року")
     assert reply["action"] == "update"
     assert save(client, session, reply["fields"]).status_code == 200
@@ -63,27 +60,25 @@ def test_partial_answer_is_completed_by_the_next_message(client, session):
     group = session["field_groups"][2]
     first = say(client, session, "0990000001", group)
     assert save(client, session, first["fields"]).json()["current_answers"] == {"customer_phone_number": "+380990000001"}
-    missing = client.post("/assistant/clarify", json={"missing_fields": ["performer_phone_number"]}).json()
-    assert "Номер телефону виконавця" in missing["message"]
     second = say(client, session, "0990000002", group)
     assert second["fields"] == {"performer_phone_number": "0990000002"}
 
 
-def test_wrong_value_is_explained_and_not_saved(client, session):
-    reply = save(client, session, {"customer_edrpou": "123", "performer_edrpou": "00000002"})
-    assert reply.status_code == 422
-    assert reply.json()["detail"]["validation_errors"][0]["label"] == "Код ЄДРПОУ замовника (8 цифр)"
-    assert save(client, session, {}).json()["current_answers"] == {}
+def test_wrong_value_is_explained_and_only_the_right_one_is_saved(client, session):
+    reply = save(client, session, {"customer_edrpou": "123", "performer_edrpou": "00000002"}).json()
+    assert reply["current_answers"] == {"performer_edrpou": "00000002"}
+    assert [(e["field"], e["value"]) for e in reply["errors"]] == [("customer_edrpou", "123")]
+    assert reply["errors"][0]["message"]["en"] == "The code must have 8 digits (company) or 10 (person). You entered 3."
 
 
 def test_unknown_fields_are_ignored(client, session):
-    assert save(client, session, {"is_admin": "1"}).json()["status"] == "skipped"
+    assert save(client, session, {"is_admin": "1"}).json() == {"current_answers": {}, "updated_fields": [], "errors": []}
 
 
 def test_unfinished_contract_is_not_generated(client, session):
     save(client, session, {"city": "Львів"})
     reply = client.post(f"/session/{session['session_id']}/generate")
-    assert reply.status_code == 422 and "IBAN виконавця" in reply.json()["detail"]["missing_fields"]
+    assert reply.status_code == 422 and {"uk": "IBAN виконавця", "en": "Contractor's IBAN"} in reply.json()["detail"]["missing_fields"]
 
 
 def test_error_does_not_reveal_server_details(client, session, monkeypatch):
@@ -94,7 +89,7 @@ def test_error_does_not_reveal_server_details(client, session, monkeypatch):
 
 
 def test_unknown_session_and_template(client):
-    assert client.get("/session/none/formatted_summary").status_code == 404
+    assert client.post("/session/none/answer", json={}).status_code == 404
     assert client.post("/start_session", params={"template_code": "none"}).status_code == 404
 
 
@@ -117,7 +112,7 @@ def test_own_template_from_questions_to_docx(client, tmp_path, monkeypatch):
             assert [g["fields"] for g in session["field_groups"]] == [["director_name"], ["sum"]]
             for group, answer in zip(session["field_groups"], ("Петренко Петро", "5 000")):
                 save(client, session, say(client, session, answer, group)["fields"])
-            assert "director name, sum" in say(client, session, "Зміни ПІБ на Іваненко Іван")["message"]
+            assert "director name, sum" in say(client, session, "Зміни ПІБ на Іваненко Іван")["message"]["uk"]
             save(client, session, say(client, session, "Зміни sum на 700")["fields"])
             assert say(client, session, "Генеруй")["action"] == "generate"
             text = document_text(client.post(f"/session/{session['session_id']}/generate"))
@@ -159,11 +154,11 @@ def test_templates_follow_the_files_after_a_restart(client, tmp_path, monkeypatc
             write_template(path, "{{place}}: {{sum}}")
             templates_importer.run_auto_import(db)
             session = start().json()
-            assert [g["prompt"] for g in session["field_groups"]] == ["Введіть place.", "Вкажіть суму."]
+            assert [g["prompt"]["uk"] for g in session["field_groups"]] == ["Введіть place.", "Вкажіть суму."]
 
             # Розмову, відкриту до зміни файлу, можна закінчити: сервер називає поле і приймає його
             url = f"/session/{opened_before['session_id']}/generate"
-            assert client.post(url).json() == {"detail": {"missing_fields": ["place"]}}
+            assert client.post(url).json() == {"detail": {"missing_fields": [{"uk": "place", "en": "place"}]}}
             assert save(client, opened_before, say(client, opened_before, "place: Львів")["fields"]).status_code == 200
             assert document_text(client.post(url)) == "Львів: 700"
 
@@ -248,4 +243,4 @@ def test_model_that_rejects_temperature_is_asked_again_without_it(client, sessio
 def test_model_failure_becomes_a_message_for_the_user(client, session, fake_llm, reply):
     fake_llm[1].append(reply)
     answer = say(client, session, "Київ", session["field_groups"][0])
-    assert answer["action"] == "chat" and "сталася помилка" in answer["message"]
+    assert answer["action"] == "chat" and "сталася помилка" in answer["message"]["uk"]

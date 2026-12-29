@@ -12,9 +12,7 @@ logger = logging.getLogger("uvicorn")
 
 # Тут ви прописуєте, як називати кожен файл для користувача
 TEMPLATE_NAMES = {
-    "nadannya_poslug": "Договір надання послуг (ФОП)",
-    "nda": "Угода про нерозголошення (NDA)",
-    "rent_apartment": "Договір оренди квартири",
+    "nadannya_poslug": {"uk": "Договір надання юридичних послуг", "en": "Contract for legal services"},
     # Додавайте нові файли сюди
 }
 
@@ -84,7 +82,7 @@ def import_template(db, path):
         for key in services.find_placeholders(Document(path)) if key not in described
     }
     if not template:
-        name = TEMPLATE_NAMES.get(code, code.replace("_", " ").title())
+        name = TEMPLATE_NAMES.get(code, {}).get("uk") or code.replace("_", " ").title()
         db.add(models.ContractTemplate(name=name, code=code, json_schema=json_schema))
         logger.info("Додано шаблон %s", path.name)
     elif list(known) != list(json_schema):

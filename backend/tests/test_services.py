@@ -85,3 +85,22 @@ def test_author_of_an_own_template_is_not_named_in_the_document(tmp_path):
     doc.save(tmp_path / "own.docx")
     props = build(tmp_path / "own.docx", {}).core_properties
     assert (props.author, props.last_modified_by) == ("", "")
+
+
+def test_outline_shows_the_text_and_the_place_of_every_field():
+    blocks = services.outline(Document(TEMPLATE))
+    paragraphs = [p for b in blocks for p in ([p for cell in b["cells"] for p in cell] if "cells" in b else [b])]
+    text = lambda p: "".join(part if isinstance(part, str) else "{{%s}}" % part["field"] for part in p["parts"])  # noqa: E731
+    in_file = [p.text for p in services.iter_paragraphs(Document(TEMPLATE)) if p.part.partname == "/word/document.xml"]
+    assert [text(p) for p in paragraphs] == in_file
+    assert {part["field"] for p in paragraphs for part in p["parts"] if isinstance(part, dict)} == set(FIELDS)
+    numbers = {text(p)[:20]: p["number"] for p in paragraphs}
+    assert numbers["Предмет договору"] == "1." and numbers["Обов'язки Замовника:"] == "3.2."
+    assert numbers["підготовку та аналіз"] == "1.2.1." and numbers["Інші умови."] == "6."
+
+
+def test_outline_of_a_file_without_lists(tmp_path):
+    doc = Document()
+    doc.add_paragraph("Я, {{NAME}}")
+    block = services.outline(doc)[-1]
+    assert block["parts"] == ["Я, ", {"field": "name"}] and block["number"] == ""

@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
@@ -33,6 +34,70 @@ def iter_paragraphs(doc):
 def find_placeholders(doc) -> list[str]:
     """Назви полів із {{позначок}} малими літерами, у порядку появи, без повторів."""
     return list(dict.fromkeys(key.lower() for p in iter_paragraphs(doc) for key in PLACEHOLDER.findall(p.text)))
+
+
+def outline(doc) -> list[dict]:
+    """
+    Текст документа для екрана: абзаци з номерами пунктів і рядки таблиць, на місці {{позначок}} назви полів.
+    Верстку Word не повторює, показує зміст і місце кожного поля.
+    """
+    label = numbering(doc)
+
+    def paragraph(p):
+        parts = [{"field": part.lower()} if i % 2 else part for i, part in enumerate(PLACEHOLDER.split(p.text))]
+        style, runs = p.style, [r for r in p.runs if r.text.strip()]
+        align = p.alignment if p.alignment is not None else style.paragraph_format.alignment
+        return {
+            "number": label(p),
+            "parts": [part for part in parts if part],
+            "align": {WD_ALIGN_PARAGRAPH.CENTER: "center", WD_ALIGN_PARAGRAPH.RIGHT: "right"}.get(align, "left"),
+            "bold": bool(runs) and all(r.bold or (r.bold is None and style.font.bold) for r in runs),
+        }
+
+    blocks = []
+    for element in doc.element.body:
+        if element.tag == qn("w:p"):
+            blocks.append(paragraph(Paragraph(element, doc.part)))
+        elif element.tag == qn("w:tbl"):
+            blocks += [{"cells": [[paragraph(Paragraph(p, doc.part)) for p in cell.iter(qn("w:p"))] for cell in row.iter(qn("w:tc"))]}
+                       for row in element.iter(qn("w:tr"))]
+    return blocks
+
+
+def numbering(doc):
+    """Функція, що дає номер кожного наступного абзацу («1.2.»): у файлі записано лише правило нумерації."""
+    try:
+        root = doc.part.numbering_part.element
+    except (KeyError, NotImplementedError):  # у файлі немає списків
+        return lambda p: ""
+    kinds = {n.get(qn("w:numId")): n.find(qn("w:abstractNumId")).get(qn("w:val")) for n in root.iter(qn("w:num"))}
+    levels = {}
+    for kind in root.iter(qn("w:abstractNum")):
+        for level in kind.iter(qn("w:lvl")):
+            start, form, text = (level.find(qn(f"w:{tag}")) for tag in ("start", "numFmt", "lvlText"))
+            levels[kind.get(qn("w:abstractNumId")), int(level.get(qn("w:ilvl")))] = (
+                int(start.get(qn("w:val"))) if start is not None else 1,
+                form.get(qn("w:val")) if form is not None else "decimal", text.get(qn("w:val")) if text is not None else "")
+    counters = {}
+
+    def label(p):
+        num = p._p.find(f".//{qn('w:numPr')}")
+        num_id = num.find(qn("w:numId")) if num is not None else None
+        kind = kinds.get(num_id.get(qn("w:val"))) if num_id is not None else None
+        depth = num.find(qn("w:ilvl")) if kind else None
+        depth = int(depth.get(qn("w:val"))) if depth is not None else 0
+        if (kind, depth) not in levels:
+            return ""
+        start, form, text = levels[kind, depth]
+        if form != "decimal":  # ponytail: літери й римські цифри показуємо рискою, додати, коли з'явиться такий шаблон
+            return "–" if form != "none" else ""
+        count = counters.setdefault(kind, {})
+        count[depth] = count.get(depth, start - 1) + 1
+        for deeper in [d for d in count if d > depth]:
+            del count[deeper]
+        return re.sub(r"%(\d)", lambda m: str(count.get(int(m[1]) - 1, 1)), text)
+
+    return label
 
 
 def generate_contract_docx(template_path, answers: dict, output):

@@ -5,11 +5,13 @@
 </picture>
 </p>
 
-Fills a contract for legal services through a chat. A language model reads the answers, the server checks them and puts them into a Word template. It is for people who would rather answer questions than edit a form. The interface and the contract are in Ukrainian.
+Fills a contract for legal services through a chat. You answer in your own words, the server checks every value, and the contract next to the chat fills itself in. At the end you download a Word file. It is for people who would rather answer questions than edit a form. The interface is in English and Ukrainian, the contract is in Ukrainian.
 
-Without an API key it runs in demo mode, where simple rules read the answers instead of the model.
+**[Open the live demo](https://latkoartem.github.io/Diia_project/)**: press Start, then "Fill everything with examples".
 
-<img src="assets/screens/dialogue.webp" alt="Chat in Ukrainian: the assistant asks for the city, the company and the date, then for the names of both sides, and saves each answer. A yellow bar says that this is demo mode" width="100%">
+<img src="assets/screens/dialogue.webp" alt="On the left a chat in English asks for phone numbers, on the right the Ukrainian contract with 5 of 16 fields filled in and the two phone fields highlighted" width="100%">
+
+A language model reads the answers. Without an API key simple rules do it instead, and the live demo works this way.
 
 > [!IMPORTANT]
 > This project has no connection to Diia, the Ukrainian government app and portal, despite the name of the repository. It does not give legal advice: show the document to a lawyer before you sign it.
@@ -18,15 +20,19 @@ Without an API key it runs in demo mode, where simple rules read the answers ins
 
 ## What you can do with it
 
-- Answer questions in groups, for example both phone numbers in one message. The app asks again for what is missing.
-- See a mistake at once: a company code with 7 digits, an IBAN of the wrong length or a date like 31 June is not saved, and the chat says why.
-- Check all 16 fields before the document is made and change any of them with a sentence like "Зміни дату на 20 січня 2027 року" (change the date to 20 January 2027).
+- Answer questions in groups, for example both phone numbers in one message. The contract scrolls to the fields the question is about.
+- See a mistake at once: a company code with 7 digits, an IBAN of the wrong length or a date like 31 June is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
+- Click any field in the contract to change it, or write a sentence like "Зміни дату на 20 січня 2027 року" (change the date to 20 January 2027).
 - Download a DOCX. Only the placeholders change, and the text around them keeps its formatting.
-- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in demo mode, use the name of its field: "Зміни sum на 700" (change sum to 700).
+- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Зміни sum на 700" (change sum to 700).
 
-<img src="assets/screens/review.webp" alt="The user asks to change the date to 20 January 2027, and the assistant shows the full list of fields with the new date" width="100%">
+<img src="assets/screens/edit.webp" alt="All 16 fields are filled in. The date field is open for editing in the contract and shows an error: there is no such date as 31.06.2027 in the calendar" width="100%">
 
-The finished document: the downloaded DOCX rendered in a browser. All names, codes and accounts are invented.
+On a phone the chat and the contract are two tabs, and a field opens at the bottom of the screen.
+
+<img src="assets/screens/phone.webp" alt="Three phone screens: the chat, the contract with a field to fill in, and the form for changing the date" width="100%">
+
+The finished document: a downloaded DOCX rendered in a browser. All names, codes and accounts are invented.
 
 <img src="assets/screens/document.webp" alt="First page of the contract in Ukrainian: city, date, both sides, subject and payment terms, with the answers in place of the placeholders" width="100%">
 
@@ -44,7 +50,7 @@ flowchart LR
 
 | Part | Built with | Where |
 |---|---|---|
-| Interface | React, Vite | `frontend/src/App.jsx` |
+| Interface | React, Vite | `frontend/src` |
 | Server | FastAPI | `backend/main.py` |
 | Language model | any provider with an OpenAI-compatible API | `backend/llm.py` |
 | Demo rules | regular expressions | `backend/demo.py` |
@@ -53,6 +59,8 @@ flowchart LR
 | Data | SQLite, SQLAlchemy | `backend/models.py` |
 
 The answers stay in the SQLite file on the server. With a key they also go to the model provider you chose. In demo mode they are not sent anywhere.
+
+The live demo has no server at all. The page loads Python built for the browser ([Pyodide](https://pyodide.org)) and runs the same FastAPI application there, with the same rules, checks and Word template. The code for this is in `frontend/src/browser`. The first start takes 10 to 20 seconds.
 
 ## Run it
 
@@ -75,7 +83,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. In demo mode the button "Приклад" ("Example") types an invented answer for you.
+Open http://localhost:5173. In demo mode the button "Answer with an example" gives an invented answer for you.
+
+To build the page of the live demo, run `npm run build:pages` in `frontend` with the virtual environment active. GitHub Actions does the same after every change in `main`.
 
 If a port is taken, the command stops with an error. To use another one, copy `.env.example` to `.env` and set the port in two places, so that the interface and the server can find each other:
 
@@ -99,17 +109,18 @@ The tests fill the real template and check that every field is in place and that
 
 What was checked and how:
 
-- Demo mode: the whole dialogue in a browser, on a desktop and a phone screen, and in the tests.
+- Demo mode: the whole dialogue in a browser, from the first question to the downloaded file, on screens 1440, 768, 390 and 360 pixels wide, and in the tests.
 - Requests to a model: only against a local stub server in the tests. No live provider was called for this version.
 
 ## What it does not do yet
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
-- There is one template, a contract for legal services. Its text has flaws of its own: section numbers jump from 6 to 9, and clause 4.5 refers to clause 3.3, which does not exist.
-- Demo mode understands short answers only. It asks again when it sees that an answer is about something else, but it knows only some common phrases and can still save a stray phrase or number as an answer. Read the list of all fields before you make the document: answers from earlier steps can be changed only there.
+- There is one template, a contract for legal services, and no lawyer has checked its text.
+- The page shows the text of the contract and the place of every field, not the exact Word layout: fonts, page breaks and footers are only in the file.
+- Demo mode understands short answers in Ukrainian only. It asks again when it sees that an answer is about something else, but it knows only some common phrases and can still save a stray phrase or number as an answer. Read the contract before you download it.
 - Demo mode does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN and at whether a date exists, not at checksums or registers. The fields of your own template are not checked at all.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
 
-This [video](https://youtu.be/XLWUxPAxrvM) shows an early version, when the project was called Diia.Contract.
+This [video](https://youtu.be/XLWUxPAxrvM) shows an early version, when the project was called Diia.Contract. The interface has changed since then.

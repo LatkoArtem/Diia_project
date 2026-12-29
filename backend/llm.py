@@ -2,12 +2,12 @@
 import json
 import os
 
-import openai
-
 def is_configured() -> bool:
     return bool(os.getenv("LLM_API_KEY"))
 
 def ask(messages: list[dict], temperature: float, **options) -> str:
+    import openai  # демо-режиму ця бібліотека не потрібна
+
     client = openai.OpenAI(
         api_key=os.environ["LLM_API_KEY"],
         base_url=os.getenv("LLM_BASE_URL") or None,  # None: адреса OpenAI
