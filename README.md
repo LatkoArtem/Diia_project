@@ -7,9 +7,9 @@
 
 Fills a contract for legal services through a chat. You answer in short phrases, the server checks the format of every value, and the contract next to the chat fills itself in. At the end you download a Word file. It is for people who would rather answer questions than edit a form. The interface is in English and Ukrainian. The contract is in Ukrainian, so names, cities and addresses have to be too.
 
-**[Open the live demo](https://latkoartem.github.io/Diia_project/)**: press Start, then "Fill everything with examples".
+**[Open the live demo](https://latkoartem.github.io/Diia_project/)**: press Start, then "Fill everything".
 
-<img src="assets/screens/dialogue.webp" alt="On the left a chat in English asks for phone numbers, on the right the Ukrainian contract with 5 of 16 fields filled in and the two phone fields highlighted" width="100%">
+<img src="assets/screens/dialogue.webp" alt="On the left a chat in English on cream paper asks for phone numbers, on the right the Ukrainian contract as a white sheet with 5 of 16 fields filled in and the two phone fields highlighted" width="100%">
 
 With an API key a language model reads the answers. Without one simple rules do it, and the live demo works this way: it has no language model.
 
@@ -20,21 +20,21 @@ With an API key a language model reads the answers. Without one simple rules do 
 
 ## What you can do with it
 
-- Answer questions in groups, for example both phone numbers in one message. The contract scrolls to the fields the question is about.
+- Answer seven questions, for example both phone numbers in one message. A list at the start shows what you will need. The answer lights up for a moment in the contract, then the sheet scrolls to the fields of the next question.
 - See a mistake at once: a company code with 7 digits, a city typed as "Hello" or a date like 31 June is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
 - Click any field in the contract to change it, or write a sentence like "Change the date to January 20, 2027". Ukrainian works too, and the date is written in Ukrainian either way.
-- Download a DOCX. Only the placeholders change, and the text around them keeps its formatting.
+- Download a DOCX that looks like an official document: A4 margins, justified text, clause numbers on a hanging indent, both sides next to each other at the end, real page numbers. Only the placeholders change, and the text around them keeps its formatting.
 - Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Change sum to 700".
 
 <img src="assets/screens/edit.webp" alt="All 16 fields are filled in. The date field is open for editing in the contract and shows an error: there is no such date as 31.06.2027 in the calendar" width="100%">
 
-On a phone the chat and the contract are two tabs. A field opens at the bottom of the screen, and a button leads to the next empty one.
+On a phone the chat and the contract are two tabs. A field opens at the bottom of the screen, and a button leads to the next empty one. The page follows the light or dark theme of the system.
 
 <img src="assets/screens/phone.webp" alt="Three phone screens: the chat, the contract with a field to fill in, and the form for changing the date" width="100%">
 
 The finished document: a downloaded DOCX rendered in a browser. All names, codes and accounts are invented.
 
-<img src="assets/screens/document.webp" alt="First page of the contract in Ukrainian: city, date, both sides, subject and payment terms, with the answers in place of the placeholders" width="100%">
+<img src="assets/screens/document.webp" alt="Top of the contract in Ukrainian: city, date, both sides, subject and payment terms, with the answers in place of the placeholders" width="100%">
 
 ## How it is built
 
@@ -50,7 +50,7 @@ flowchart LR
 
 | Part | Built with | Where |
 |---|---|---|
-| Interface | React, Vite | `frontend/src` |
+| Interface | React, Vite, plain CSS with all colours and sizes as variables | `frontend/src` |
 | Server | FastAPI | `backend/main.py` |
 | Language model | any provider with an OpenAI-compatible API | `backend/llm.py` |
 | Demo rules | regular expressions | `backend/demo.py` |
@@ -105,18 +105,20 @@ pip install -r backend/requirements-dev.txt
 python -m pytest
 ```
 
-The tests fill the real template and check that every field is in place and that the formatting around it did not change. They also cover the validation, the demo rules and the whole dialogue over HTTP, from the greeting to the DOCX. GitHub Actions runs them together with the linter and the build of the interface.
+The tests fill the real template and check that every field is in place and that the formatting around it did not change. They also cover the validation, the demo rules and the whole dialogue over HTTP, from the greeting to the DOCX. `npm test` in `frontend` checks the order of the questions, the examples and the texts in both languages. GitHub Actions runs all of this together with the linter and the build of the interface.
 
 What was checked and how:
 
-- Demo mode: the whole dialogue in a browser, from the first question to the downloaded file, on screens 1440, 768, 390 and 360 pixels wide, and in the tests.
+- Demo mode: the whole dialogue in Chrome, from the first question to the downloaded file, on screens 1440, 1024, 768, 390 and 360 pixels wide, in both languages and both themes, and in the tests.
+- The on-screen keyboard of a phone: only imitated in Chrome, not tried on a real device.
+- The DOCX: rendered in a browser, not opened in Microsoft Word.
 - Requests to a model: only against a local stub server in the tests. No live provider was called for this version.
 
 ## What it does not do yet
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services, and no lawyer has checked its text.
-- The page shows the text of the contract and the place of every field, not the exact Word layout: fonts, page breaks and footers are only in the file.
+- The page shows the text of the contract and the place of every field, not the exact Word layout: the page uses Source Serif 4, the file uses Times New Roman, and page breaks and footers are only in the file.
 - Demo mode understands short answers in Ukrainian and simple ones in English. It refuses greetings, commands and lone words that do not look like a name, but it knows only some phrases, so a stray capitalised word can still become an answer. The chat repeats what it saved. Read the contract before you download it.
 - Demo mode does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN, at whether a date exists and at whether a name is in Ukrainian letters, not at checksums or registers. The fields of your own template are not checked at all.

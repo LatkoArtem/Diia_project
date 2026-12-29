@@ -122,7 +122,7 @@ export default function Contract({ t, lang, template, answers, errors, active, f
     <section className="contract" aria-label={template.name[lang]}>
       {!locked && (
         <div className="bar">
-          <strong>{template.name[lang]}</strong>
+          <strong title={template.name[lang]}>{template.name[lang]}</strong>
           <span className="tip">{t.clickHint}</span>
           <span className="count">{t.progress(fields.length - missing.length, fields.length)}</span>
           {download('')}
