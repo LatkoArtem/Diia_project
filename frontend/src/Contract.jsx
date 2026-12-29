@@ -1,19 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
+import { depth } from './flow'
 
 const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
 const find = (box, name) => box.querySelector(`[data-field="${name}"]`)
 
-function scrollTo(box, name, behavior = smooth()) {
+/** Прокручує аркуш до поля. Якщо поле вже на видноті, аркуш не рухається. */
+function reveal(box, name, behavior = smooth()) {
   const field = name && find(box, name)
   if (!field || !box.clientHeight) return
-  box.scrollTo({ top: field.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight / 3, behavior })
+  const top = field.getBoundingClientRect().top - box.getBoundingClientRect().top
+  if (top > box.clientHeight * 0.08 && top < box.clientHeight * 0.72) return
+  box.scrollTo({ top: top + box.scrollTop - box.clientHeight / 3, behavior })
 }
 
 /** Поле договору: значення або назва, якщо воно порожнє. Це span, а не button: довге значення має переноситися, як звичайний текст. */
-function Field({ name, t, lang, info, value, error, active, locked, editing, onOpen }) {
+function Field({ name, t, lang, info, value, error, active, fresh, locked, editing, onOpen, onSeen }) {
   const title = info.title[lang]
-  const state = `field ${value === undefined ? 'empty' : 'filled'}${active || editing ? ' active' : ''}${error && !editing ? ' wrong' : ''}${String(value).length < 4 ? ' short' : ''}`
-  if (locked) return <span className={state}>{title}</span>
+  const text = String(value ?? title)
+  const state = ['field', value === undefined ? 'empty' : 'filled', (active || editing) && 'active', error && !editing && 'wrong', fresh && 'fresh', text.length < 4 && 'short'].filter(Boolean).join(' ')
+  const ink = <span key={text} className="ink" onAnimationEnd={onSeen}>{text}</span>
+  if (locked) return <span className={state}>{ink}</span>
   const onKeyDown = (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
@@ -21,8 +27,8 @@ function Field({ name, t, lang, info, value, error, active, locked, editing, onO
   }
   return (
     <>
-      <span key={value} role="button" tabIndex={0} className={state} data-field={name} onClick={() => onOpen(name)} onKeyDown={onKeyDown}
-        aria-label={`${title}: ${value ?? t.empty}, ${t.change}`}>{value ?? title}</span>
+      <span role="button" tabIndex={0} className={state} style={{ '--letters': text.length }} data-field={name} onClick={() => onOpen(name)} onKeyDown={onKeyDown}
+        aria-label={`${title}: ${value ?? t.empty}, ${t.change}`}>{ink}</span>
       {error && !editing && <span className="error" role="alert"> {error.message[lang]}</span>}
     </>
   )
@@ -56,24 +62,30 @@ function Editor({ name, t, lang, info, value, error, place, onSave, onClose, onC
         aria-invalid={!!error} aria-describedby="edit-hint" maxLength={500} />
       <span id="edit-hint" className="hint">{problem ? <span className="error" role="alert">{problem}</span> : info.hint?.[lang]}</span>
       <span className="buttons">
-        <button className="save" disabled={saving || !draft.trim()}>{saving ? t.saving : t.save}</button>
+        <button className="primary save" disabled={saving || !draft.trim()}>{saving ? t.saving : t.save}</button>
         <button type="button" onClick={onCancel}>{t.cancel}</button>
       </span>
     </form>
   )
 }
 
-export default function Contract({ t, lang, template, answers, errors, active, locked, visible, onSave, onCancel, after }) {
+export default function Contract({ t, lang, template, answers, errors, active, fresh, locked, visible, onSave, onSeen, onCancel, download }) {
   const [editing, setEditing] = useState(null) // { name, place }
   const scroll = useRef(null)
   const target = active[0]
-  const missing = Object.keys(template.fields).filter((f) => !(f in answers))
+  const fields = Object.keys(template.fields)
+  const missing = fields.filter((f) => !(f in answers))
   const complete = !missing.length
 
-  // Договір сам прокручується до полів, про які зараз питають, а заповнений показує з початку
-  useEffect(() => { scrollTo(scroll.current, target) }, [target])
-  useEffect(() => { scrollTo(scroll.current, target, 'auto') }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли на телефоні відкрили договір
-  useEffect(() => { if (complete) scroll.current.scrollTo({ top: 0, behavior: smooth() }) }, [complete])
+  // Аркуш показує щойно записане поле, а за мить ті, про які зараз питають. Заповнений договір показує з початку
+  useEffect(() => { if (!locked) reveal(scroll.current, fresh[0]) }, [fresh, locked])
+  useEffect(() => {
+    if (locked) return
+    const show = () => complete ? scroll.current.scrollTo({ top: 0, behavior: smooth() }) : reveal(scroll.current, target)
+    const timer = setTimeout(show, missing.length < fields.length ? 1600 : 0)
+    return () => clearTimeout(timer)
+  }, [target, complete, locked]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли змінилося запитання
+  useEffect(() => { if (!locked) reveal(scroll.current, fresh[0] ?? target, 'auto') }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли на телефоні відкрили договір
 
   function open(name) {
     if (editing && editing.name !== name) onCancel(editing.name)
@@ -86,43 +98,47 @@ export default function Contract({ t, lang, template, answers, errors, active, l
     setTimeout(() => find(scroll.current, editing.name)?.focus())
   }
   function openNext() {
-    scrollTo(scroll.current, missing[0], 'auto')
+    reveal(scroll.current, missing[0], 'auto')
     open(missing[0])
   }
 
   const paragraph = (p, key) => {
+    const parts = p.parts.map((part, i) => typeof part === 'string' ? part : (
+      <Field key={i} name={part.field} t={t} lang={lang} info={template.fields[part.field]} value={answers[part.field]} error={errors[part.field]}
+        active={active.includes(part.field)} fresh={fresh.includes(part.field)} locked={locked} editing={editing?.name === part.field} onOpen={open} onSeen={onSeen} />
+    ))
+    const kind = `p ${p.align} ${p.bold ? 'bold' : ''}`
     const text = p.parts.every((part) => typeof part === 'string') ? p.parts.join('') : ''
-    const columns = text.includes('\t') ? text.split(/\t+/) : null // рядок підписів: табуляції ділять його на дві сторони
-    return (
-      <div key={key} className={`p ${p.align} ${p.bold ? 'bold' : ''} ${columns ? 'columns' : ''}`}>
-        {p.number && <span className="number">{p.number}</span>}
-        {columns ? columns.map((c, i) => <span key={i}>{c}</span>) : (
-          <div>
-            {p.parts.map((part, i) => typeof part === 'string' ? part : (
-              <Field key={i} name={part.field} t={t} lang={lang} info={template.fields[part.field]} value={answers[part.field]}
-                error={errors[part.field]} active={active.includes(part.field)} locked={locked} editing={editing?.name === part.field} onOpen={open} />
-            ))}
-          </div>
-        )}
-      </div>
-    )
+    if (text.includes('\t')) return <div key={key} className={`${kind} columns`}>{text.split(/\t+/).map((c, i) => <span key={i}>{c}</span>)}</div> // табуляції ділять рядок підписів на дві сторони
+    if (!p.number || p.align === 'center') return <div key={key} className={kind}>{p.number && `${p.number} `}{parts}</div>
+    return <div key={key} className={`${kind} item d${depth(p.number)}`}><span>{p.number}</span><div>{parts}</div></div>
+  }
+  const cells = (row, key) => { // клітинки з кількома абзацами й полями (реквізити сторін) на телефоні стають одна під одну
+    const sides = row.some((cell) => cell.length > 1 && cell.some((p) => p.parts.some((part) => part.field)))
+    return <div key={key} className={`row ${sides ? 'sides' : ''}`}>{row.map((cell, i) => <div key={i}>{cell.map(paragraph)}</div>)}</div>
   }
 
   return (
     <section className="contract" aria-label={template.name[lang]}>
+      {!locked && (
+        <div className="bar">
+          <strong>{template.name[lang]}</strong>
+          <span className="tip">{t.clickHint}</span>
+          <span className="count">{t.progress(fields.length - missing.length, fields.length)}</span>
+          {download('')}
+          <progress value={fields.length - missing.length} max={fields.length} aria-label={t.progressLabel} />
+        </div>
+      )}
       <div className="scroll" ref={scroll} tabIndex={0} role="region" aria-label={template.name[lang]}>
-        {!locked && <p className="tip">{t.clickHint}</p>}
         <article className="paper" lang="uk">
-          {template.document.map((block, i) => block.cells
-            ? <div key={i} className="row">{block.cells.map((cell, j) => <div key={j}>{cell.map(paragraph)}</div>)}</div>
-            : paragraph(block, i))}
+          {template.document.map((block, i) => block.cells ? cells(block.cells, i) : paragraph(block, i))}
         </article>
         {editing && (
           <Editor key={`${editing.name} ${answers[editing.name]}`} {...editing} t={t} lang={lang} info={template.fields[editing.name]}
             value={answers[editing.name]} error={errors[editing.name]} onSave={onSave} onClose={close} onCancel={() => { onCancel(editing.name); close() }} />
         )}
       </div>
-      {!locked && <div className="after">{complete ? after : <button onClick={openNext}>{t.left(missing.length)}</button>}</div>}
+      {!locked && <div className="after">{complete ? download('primary') : <button onClick={openNext}>{t.left(missing.length)}</button>}</div>}
     </section>
   )
 }

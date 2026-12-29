@@ -50,7 +50,7 @@ def test_demo_dialogue_from_greeting_to_docx(client, session):
 
     text = document_text(client.post(f"{url}/generate"))
     assert "м. Львів" in text and "20 січня 2027 року" in text and "15.01.2027" not in text
-    assert "Приватне підприємство „Вигадана Ромашка” в особі директора Іваненка Івана Івановича" in text
+    assert "Приватне підприємство «Вигадана Ромашка» в особі директора Іваненка Івана Івановича" in text
     assert "Виконавець Петренко Петро Петрович" in text
     assert "до 10 числа місяця" in text and "протягом 1 року." in text
     assert "{{" not in text
@@ -110,6 +110,7 @@ def test_own_template_from_questions_to_docx(client, tmp_path, monkeypatch):
         try:
             session = client.post("/start_session", params={"template_code": "receipt"}).json()
             assert [g["fields"] for g in session["field_groups"]] == [["director_name"], ["sum"]]
+            assert [g["title"]["en"] for g in session["field_groups"]] == ["director name", "sum"]
             for group, answer in zip(session["field_groups"], ("Петренко Петро", "5 000")):
                 save(client, session, say(client, session, answer, group)["fields"])
             assert "director name, sum" in say(client, session, "Зміни ПІБ на Іваненко Іван")["message"]["uk"]

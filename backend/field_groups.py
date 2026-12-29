@@ -1,10 +1,13 @@
 from typing import Dict, List
 
-# Групи полів для кожного шаблону. example: вигадані відповіді для демо-режиму й тестів, по одній на поле
+import field_metadata
+
+# Групи полів для кожного шаблону. title: рядок у переліку запитань на початку розмови. example: вигадані відповіді для демо-режиму й тестів, по одній на поле
 FIELD_GROUPS: Dict[str, List[Dict]] = {
     "nadannya_poslug": [
         {
             "id": "basic_info",
+            "title": {"uk": "Місто, підприємство, дата", "en": "City, company, date"},
             "prompt": {
                 "uk": "Спочатку кілька базових речей: у якому місті укладається договір, яка назва приватного підприємства замовника і дата укладення?",
                 "en": "Let's start with the basics: the city where the contract is signed, the name of the customer's company, and the date. The contract is in Ukrainian, so write names and addresses in Ukrainian letters.",
@@ -14,6 +17,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "names",
+            "title": {"uk": "Імена сторін", "en": "Names of both sides"},
             "prompt": {
                 "uk": "Тепер повні імена: ПІБ директора замовника в родовому відмінку (кого?) та ПІБ виконавця в називному (хто?).",
                 "en": "Now the full names: the customer's director in the genitive case, and the contractor in the nominative.",
@@ -23,6 +27,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "phones",
+            "title": {"uk": "Телефони", "en": "Phone numbers"},
             "prompt": {
                 "uk": "Тепер телефони: номер телефону замовника і номер телефону виконавця.",
                 "en": "Next, the phone numbers of the customer and the contractor.",
@@ -32,6 +37,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "company_ids",
+            "title": {"uk": "Коди ЄДРПОУ", "en": "Company codes"},
             "prompt": {
                 "uk": "Далі коди ЄДРПОУ замовника та виконавця.",
                 "en": "Now the company codes (ЄДРПОУ) of the customer and the contractor.",
@@ -41,6 +47,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "banking",
+            "title": {"uk": "Рахунки IBAN", "en": "IBANs"},
             "prompt": {
                 "uk": "Тепер банківські реквізити: IBAN замовника та IBAN виконавця.",
                 "en": "Now the bank details: the IBAN of the customer and the IBAN of the contractor.",
@@ -50,6 +57,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "addresses",
+            "title": {"uk": "Поштові адреси", "en": "Postal addresses"},
             "prompt": {
                 "uk": "Майже все. Поштові адреси замовника та виконавця.",
                 "en": "Almost done. The postal addresses of the customer and the contractor.",
@@ -59,6 +67,7 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
         },
         {
             "id": "terms",
+            "title": {"uk": "Строки й оплата", "en": "Payment and period"},
             "prompt": {
                 "uk": "І останнє, умови договору: до якого числа місяця підписується акт, скільки днів на перерахування грошей, та на який строк укладається договір?",
                 "en": "Last, the terms: the day of the month when the act is signed, the number of days to pay, and how long the contract lasts.",
@@ -75,7 +84,7 @@ def get_field_groups(template_code: str, json_schema: Dict | None = None) -> Lis
     готує templates_importer під час імпорту файлу.
     """
     return FIELD_GROUPS.get(template_code, []) + [
-        {"id": key, "prompt": {"uk": f"{slot['question']}.", "en": f"Enter {key.replace('_', ' ')}."}, "fields": [key]}
+        {"id": key, "title": field_metadata.get_title(key), "prompt": {"uk": f"{slot['question']}.", "en": f"Enter {key.replace('_', ' ')}."}, "fields": [key]}
         for key, slot in (json_schema or {}).items()
     ]
 
