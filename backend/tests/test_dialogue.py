@@ -26,7 +26,7 @@ def save(client, session, fields):
 
 def fill_everything(client, session):
     for group in session["field_groups"]:
-        reply = say(client, session, group["example"], group)
+        reply = say(client, session, ("; " if group["id"] == "addresses" else ", ").join(group["example"]), group)
         assert reply["action"] == "extract", group["id"]
         assert set(save(client, session, reply["fields"]).json()["updated_fields"]) == set(group["fields"])
 

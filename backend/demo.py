@@ -5,8 +5,9 @@
 """
 import re
 
+from field_groups import FIELD_GROUPS
 from field_metadata import FIELD_METADATA, get_title
-from validation import MONTHS
+from validation import MONTHS, genitive, ukrainian_date
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
 DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?)"
@@ -15,7 +16,6 @@ UNIT = r"(?:(?<!\d)(?<!\d[.,])\d{1,3}(?:[.,]\d)?|\b(?:один|одного|дв
 PERIOD = rf"{UNIT}(?:\s+(?:(?:та|і|й)\s+)?{UNIT})?"
 NUMBER = r"(?<!\d)\d+"
 DAYS = r"\s*(?:[^\W\d]+\s+)?(?:дн|ден)\w*"
-GENITIVE = {"рік": "року", "роки": "років", "місяць": "місяця", "місяці": "місяців", "один": "одного", "два": "двох", "три": "трьох"}
 PARTY = r"\b(?:замовни|виконав)\w*"
 INDEX = r"(?<!\d)\d{5}(?!\d)"
 
@@ -42,6 +42,7 @@ TERMS = "|".join(LABELS[f] for f in ("date_act_signed", "money_transfer_deadline
 AFTER_LABEL = rf"(?:[\s.:=—–-]|{PARTY})*+"  # *+ не віддає назад частину підпису, коли значення після нього немає
 # Звичайна фраза замість назви, імені чи адреси. Список неповний: решту фраз видно лише в підсумку
 PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можна|треба|потріб\w+|давай|давайте|напишу|скажу|думаю|пізніше|потім|спочатку|зараз|поки"
+          r"|[ув]чора|сьогодні|завтра|нічого|чому|навіщо|скільки|коли"
           r"|помили\w+|пропусти\w*|скасу\w+|невідом\w+|скласти|укласти|договір|договору"
           r"|(?:змін|замін|онов)(?:и|іть|ити|ю)|(?:виправ|постав)(?:те|ити|лю)?)\b")
 # Значення після підпису тягнеться до розділового знака. Якщо в ньому є ще один підпис, межі не видно.
@@ -66,14 +67,45 @@ KEYWORDS = [
 WORDS = {"city", "enterprise", "full_name"}  # відповідь словами, решта полів містить цифри
 ENDING = r"(?:[аеиіоуюя]|і[їюя]|ів|ом|ою|ок|ку|ки|ання)?"  # «телефон», «телефону», але не «Телефонна»
 CONFIRM = r"генеруй|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
-CHANGE = r"\b(?:змін|замін|виправ|онов|постав)\w*"
+CHANGE = r"\b(?:(?:змін|замін|виправ|онов|постав)\w*|change|set|update|replace)\b"
+TO = r"(?<!\S)(?:на|to)(?!\S)"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
 # Пояснення до назв полів у підсумку: користувач може скопіювати назву разом із ними
 HINTS = r"\s*\((?:в\s\w+\sвідмінку|8 цифр|1-31)\)|,\s*де укладається договір|,\s*без форми власності й лапок|\sз\sіндексом"
 SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|далі|стоп|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
 UNKNOWN = r"\bне\s+(?:знаю|пам)"
 FILLER = r"^(?:(?:піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
+# Відповідь англійською: службові слова зводимо до українських, далі працюють ті самі правила. Порядок важливий.
+ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
+    (r"please\s+|(?:can|could)\s+you\s+|i\s+want\s+to\s+", ""),
+    (r"hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|afternoon|evening|day)", "привіт"),
+    (r"yes|okay|all\s+good", "так"), (r"generate|download", "генеруй"), (r"no|not|don['’]t", "не"),
+    (r"i\s+don['’]t\s+know", "не знаю"),
+    (r"(?:change|set|update|replace)(?:\s+the)?", "зміни"),
+    (r"(?:the\s+)?(?:customer|client)(?:['’]?s)?", "замовника"), (r"(?:the\s+)?(?:contractor|performer)(?:['’]?s)?", "виконавця"),
+    (r"(?:the\s+)?(?:company\s+|tax\s+)code", "код"), (r"(?:the\s+)?(?:phone(?:\s+number)?|telephone)", "телефон"),
+    (r"(?:the\s+)?(?:bank\s+)?account(?:\s+number)?", "рахунок"), (r"(?:the\s+)?(?:postal\s+)?address", "адреса"),
+    (r"(?:the\s+)?company(?:\s+name)?", "підприємство"), (r"(?:the\s+)?(?:director(?:['’]s\s+name)?|(?:full\s+)?name)", "ПІБ"),
+    (r"(?:the\s+)?city", "місто"), (r"(?:the\s+)?(?:contract\s+|validity\s+)?(?:period|term|duration)", "строк"),
+    (r"(?:the\s+)?(?:contract\s+)?date", "дата"), (r"(?:the\s+)?(?:day\s+(?:when\s+)?)?(?:the\s+)?act(?:\s+is\s+signed)?", "акт"),
+    (r"to\s+pay|for\s+payment", "на оплату"), (r"payment", "оплата"),
+    (r"days?", "днів"), (r"months?", "місяців"), (r"1\s+year|one\s+year", "1 рік"), (r"years", "роки"),
+    (r"(\d+)(?:st|nd|rd|th)", r"\1 числа"), (r"and", "та"), (r"to", "на"),
+)]
 TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
+
+
+def _translate(text):
+    """Назви в лапках не чіпаємо: «Good Company» лишається собою."""
+    parts = re.split(r"([«„“\"].+?[»”“\"])", ukrainian_date(text))
+    for pattern, uk in ENGLISH:
+        parts[::2] = [pattern.sub(uk, part) for part in parts[::2]]
+    return re.sub(r"(?<=[а-яіїєґ])\s+(?:is|will\s+be)\s", ": ", "".join(parts))
+
+
+def _like_a_name(value):
+    """Іменник із великої літери або ім'я з по батькові. Решта слів без підпису схожа на звичайну фразу."""
+    return all(w[0].isupper() for w in re.findall(r"[^\W\d_][\w'’ʼ.-]*", value)) or re.search(r"(?:вич|вича|вн[аи])$", value, re.I)
 
 
 def _clean(text):
@@ -145,11 +177,15 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
         return {fields[0]: text.strip()}  # поле власного шаблону: одне запитання, одна відповідь
     if re.search(UNKNOWN, text, re.I):
         return {}
-    text = re.sub(HINTS, "", text, flags=re.I)
+    text = re.sub(HINTS, "", _translate(text), flags=re.I)
     collecting, filled = filled is not None, filled or ()
     for _, kind in KEYWORDS:
         if fields and all(kind in f and _party(f) for f in fields):
-            return {} if collecting and _other_field(text, fields) else _extract_parties(kind, text, fields, filled)
+            if collecting and _other_field(text, fields):
+                return {}
+            values = _extract_parties(kind, text, fields, filled)
+            surely = not collecting or kind != "full_name" or len(values) > 1 or all(map(_like_a_name, values.values()))
+            return values if surely else {}
 
     found, rest = {}, text
 
@@ -180,7 +216,9 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w]
     unclear = any(re.search(PHRASE, w, re.I) or not re.search(r"[^\W\d]", w) for w in words) or ":" in "".join(words)
     if not unclear and not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found):
-        guess(["city", "enterprise"], words)
+        empty = [f for f in ("city", "enterprise") if f in fields and f not in found and f not in filled]
+        if not collecting or all(map(_like_a_name, words)) or len(words) == len(empty) > 1 and re.match("[а-яіїєґ]", words[0]):
+            guess(["city", "enterprise"], words)
 
     rest = re.sub(rf"{NUMBER}\s*[–-]\s*\d+", ";", rest)  # «5-7 днів»: котре з двох, не вгадуємо
     take("contract_validity_period", PERIOD)
@@ -198,37 +236,45 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
         guess(["date_act_signed", "money_transfer_deadline"], re.findall(r"\d+", rest))
 
     if period := found.get("contract_validity_period"):
-        found["contract_validity_period"] = re.sub(r"[а-яіїєґ]+", lambda m: GENITIVE.get(m[0].lower(), m[0]), period)
+        found["contract_validity_period"] = genitive(period)
     return found
 
 
-def _ask_again(fields):
-    examples = "; ".join(FIELD_METADATA[f]["example"] for f in fields if f in FIELD_METADATA)
+EXAMPLES = {field: answer for group in FIELD_GROUPS["nadannya_poslug"] for field, answer in zip(group["fields"], group["example"])}
+
+
+def _ask_again(text, fields):
+    examples = "; ".join(EXAMPLES[f] for f in fields if f in EXAMPLES)
+    question = "?" in text
     return {"action": "chat", "message": {
-        "uk": "Не вдалося розпізнати відповідь: демо-режим розуміє лише прості формулювання. "
-              + (f"Наприклад: {examples}." if examples else "Напишіть лише значення, без запитань.")
+        "uk": ("Демо працює за простими правилами, без мовної моделі, тому на запитання не відповідає. " if question
+               else "Не вдалося розпізнати відповідь. Демо працює за простими правилами, без мовної моделі. ")
+              + (f"Напишіть так: {examples}." if examples else "Напишіть лише значення, без запитань.")
               + " Попередню відповідь можна змінити в самому договорі: натисніть на неї.",
-        "en": "I could not read this answer: the demo understands only simple wording in Ukrainian. "
-              + (f"For example: {examples}." if examples else "Write the value only, without questions.")
+        "en": ("The demo follows simple rules, without a language model, so it cannot answer questions. " if question
+               else "I could not read this answer. The demo follows simple rules, without a language model. ")
+              + (f"Write it like this: {examples}." if examples else "Write the value only, without questions.")
               + " To change an earlier answer, click it in the contract."}}
 
 
 def collect(text: str, fields: list[str], filled) -> dict:
-    before = [f for f in filled if f not in fields]
-    correction = re.match(CHANGE, text.strip(), re.I) and (_named_field(text, before)[0] or _described_field(text, before)[0])
-    found = {} if "?" in text or correction else extract(text, fields, filled)
-    return {"action": "extract", "fields": found} if found else _ask_again(fields)
+    before, simple = [f for f in filled if f not in fields], _translate(text).strip()
+    if re.match(CHANGE, simple, re.I) and (_named_field(text, before)[0] or _described_field(simple, before)[0]):
+        reply = review(text, before)  # виправлення попередньої відповіді посеред розмови
+        return reply if reply["action"] == "update" else _ask_again(text, fields)
+    found = {} if "?" in text else extract(text, fields, filled)
+    return {"action": "extract", "fields": found} if found else _ask_again(text, fields)
 
 
 def _review_help(all_fields):
     if set(all_fields) == set(FIELD_METADATA):
-        uk = "вкажіть, що змінити. Наприклад: «Зміни дату на 20 січня 2027 року» або «Телефон замовника +380 00 000 00 03»."
-        en = "say what to change. For example: «Зміни дату на 20 січня 2027 року» (change the date to 20 January 2027)."
+        uk = "напишіть, що змінити. Наприклад: «Зміни дату на 20 січня 2027 року» або «Телефон замовника +380 00 000 00 03»."
+        en = "say what to change. For example: “Change the date to January 20, 2027”."
     else:  # у власному шаблоні поля відомі лише за назвами
         names = ", ".join(f.replace("_", " ") for f in all_fields)
         uk = f"«Зміни <назва поля> на <нове значення>». Назви полів: {names}."
-        en = f"«Зміни <field> на <new value>» (change <field> to <new value>). Fields: {names}."
-    return {"action": "chat", "message": {"uk": f"Напишіть «Генеруй» або {uk}", "en": f"Write «Генеруй» (make the document), or {en}"}}
+        en = f"write “Change <field> to <new value>”. Fields: {names}."
+    return {"action": "chat", "message": {"uk": f"Договір заповнено: завантажте його або {uk}", "en": f"The contract is filled in. Download it, or {en}"}}
 
 
 def _new_value(text, change):
@@ -236,14 +282,14 @@ def _new_value(text, change):
     Нове значення з тексту після назви поля: «на 7», «з 5 на 7» або «: 7». None, якщо ні «на», ні
     двокрапки немає. Порожньо, якщо незрозуміло, котре «на» стоїть перед новим значенням.
     """
-    for m in re.finditer(r"(?<!\S)на(?!\S)|:", text, re.I):
+    for m in re.finditer(rf"{TO}|:", text, re.I):
         name = re.sub(rf"\([^)]*\)|{PARTY}", "", text[:m.start()], flags=re.I)
         old = re.search(r"\d|\b(?:з|із|зі)\s|\b[А-ЯІЇЄҐ][а-яіїєґ]", name)  # між назвою і «на» вже є якесь значення
         new = text[m.end():].strip()
         if not old:
             return new
         if change and m[0] != ":":
-            return "" if re.search(r"\sна\s", new, re.I) else new
+            return "" if re.search(TO, new, re.I) else new
     return None
 
 
@@ -275,7 +321,7 @@ def _described_field(text, all_fields):
     """
     text = re.sub(HINTS, "", text, flags=re.I)
     text = re.sub(r"(\b(?:дн|строк|термін)\w*)\s+на\s+(?=оплат|переказ|перерахув)", r"\1 ", text, flags=re.I)  # «днів на оплату»
-    name = re.split(r"(?<!\S)на(?!\S)|:", text, maxsplit=1, flags=re.I)[0]  # слова з нового значення поля не називають
+    name = re.split(rf"{TO}|:", text, maxsplit=1, flags=re.I)[0]  # слова з нового значення поля не називають
     pattern, kind = next(((p, k) for p, k in KEYWORDS if re.search(p, name, re.I)), (None, None))
     parties = {_party(m[0]) for m in re.finditer(PARTY, text, re.I)}
     fields = [f for f in all_fields if kind and f in FIELD_METADATA and (f == kind or (kind != "date" and kind in f))
@@ -297,6 +343,7 @@ def review(text: str, all_fields: list[str]) -> dict:
         return _review_help(all_fields)
     field, value = _named_field(text, all_fields)
     if not field:
+        text = _translate(text)
         if (re.search(CONFIRM, text, re.I) and not re.search(REFUSE, text, re.I)
                 and not any(re.search(pattern, text, re.I) for pattern, _ in KEYWORDS)):
             return {"action": "generate", "message": {"uk": "Створюю документ.", "en": "Making the document."}}

@@ -1,13 +1,20 @@
+import itertools
 import time
 
 import pytest
 
 import demo
 import field_groups
+from validation import normalize_answers
 
 GROUPS = {g["id"]: g for g in field_groups.FIELD_GROUPS["nadannya_poslug"]}
 ALL = field_groups.get_all_required_fields("nadannya_poslug")
 IBAN = "UA" + "0" * 26
+
+
+def joined(answers):
+    """Приклад одним повідомленням, як його надсилає інтерфейс: адреси самі містять коми."""
+    return ("; " if any("," in a for a in answers) else ", ").join(answers)
 
 
 def collect(group, text, filled=()):
@@ -15,8 +22,55 @@ def collect(group, text, filled=()):
 
 
 @pytest.mark.parametrize("group", GROUPS.values(), ids=GROUPS)
-def test_the_example_of_every_group_fills_the_whole_group(group):
-    assert set(demo.extract(group["example"], group["fields"])) == set(group["fields"])
+def test_the_example_of_every_group_fills_every_field_that_is_still_empty(group):
+    for size in range(1, len(group["fields"]) + 1):
+        for missing in itertools.combinations(group["fields"], size):
+            answers = [a for f, a in zip(group["fields"], group["example"]) if f in missing]
+            found = demo.collect(joined(answers), group["fields"], [f for f in ALL if f not in missing]).get("fields", {})
+            assert set(found) == set(missing), missing
+            clean, errors = normalize_answers("nadannya_poslug", found)
+            assert set(clean) == set(missing) and not errors
+
+
+@pytest.mark.parametrize("text", [
+    "Hello", "hi", "Thank you", "учора", "вчора", "Good morning", "ок", "what is this", "Change the city to Kyiv", "12345 !!!", "замовник хоче знати ціну",
+])
+@pytest.mark.parametrize("group", GROUPS)
+def test_greeting_command_or_stray_word_never_reaches_the_contract(group, text):
+    fields = GROUPS[group]["fields"]
+    for filled in [(), *([f for f in ALL if f != missing] for missing in fields)]:
+        found = demo.collect(text, fields, [f for f in filled if f != "city"]).get("fields", {})
+        assert not normalize_answers("nadannya_poslug", found)[0], (filled, found)
+
+
+@pytest.mark.parametrize("group, text, fields", [
+    ("basic_info", "City: Львів, company: Калина, date: January 15, 2027", {"city": "Львів", "enterprise": "Калина", "date": "15 січня 2027 року"}),
+    ("basic_info", "Львів, «Good Company», 2027-01-15", {"city": "Львів", "enterprise": "Good Company", "date": "15.01.2027"}),
+    ("phones", "contractor 0990000002, customer 0990000001", {"customer_phone_number": "0990000001", "performer_phone_number": "0990000002"}),
+    ("terms", "the 10th, 5 days, 1 year", {"date_act_signed": "10", "money_transfer_deadline": "5", "contract_validity_period": "1 року"}),
+])
+def test_simple_answer_in_english(group, text, fields):
+    assert collect(group, text) == fields
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("Change the date to January 20, 2027", {"date": "20 січня 2027 року"}),
+    ("change the date to 20th of January 2027", {"date": "20 січня 2027 року"}),
+    ("Set date to 2027-01-20", {"date": "20.01.2027"}),
+    ("Please change the city to Одеса", {"city": "Одеса"}),
+    ("Change the customer's phone to 0990000003", {"customer_phone_number": "0990000003"}),
+    ("change the contractor's name to Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
+    ("Change the company to Калина", {"enterprise": "Калина"}),
+    ("Change the days to pay to 7", {"money_transfer_deadline": "7"}),
+    ("Change the contract period to 2 years", {"contract_validity_period": "2 років"}),
+])
+def test_review_understands_a_simple_command_in_english(text, fields):
+    assert demo.review(text, ALL).get("fields") == fields
+
+
+def test_earlier_answer_can_be_corrected_in_the_middle_of_the_dialogue():
+    for text in ("Зміни місто на Одеса", "Change the city to Одеса"):
+        assert demo.collect(text, GROUPS["names"]["fields"], ["city", "enterprise", "date"])["fields"] == {"city": "Одеса"}
 
 
 @pytest.mark.parametrize("text", [
@@ -221,12 +275,12 @@ def test_long_answer_does_not_hang_the_server():
     assert time.perf_counter() - start < 5  # до виправлення сама лише тисяча одиниць займала 14 секунд
 
 
-@pytest.mark.parametrize("text", ["Генеруй", "ок", "Так, все вірно"])
+@pytest.mark.parametrize("text", ["Генеруй", "ок", "Так, все вірно", "yes", "Download"])
 def test_review_confirms(text):
     assert demo.review(text, ALL)["action"] == "generate"
 
 
-@pytest.mark.parametrize("text", ["ні", "не генеруй", "щось не так", "привіт"])
+@pytest.mark.parametrize("text", ["ні", "не генеруй", "щось не так", "привіт", "Thank you", "дякую"])
 def test_review_does_not_generate_without_consent(text):
     assert demo.review(text, ALL)["action"] == "chat"
 
@@ -361,9 +415,9 @@ def test_answer_of_the_same_step_can_be_corrected_at_once():
 
 def test_correction_is_not_taken_for_an_answer_about_an_own_field():
     filled = ["sum", "city", "tenant_iban"]
-    for text in ("Зміни sum на 700", "зміни tenant iban на DE00", "Зміни місто на Одеса"):
+    for text, changed in (("Зміни sum на 700", {"sum": "700"}), ("зміни tenant iban на DE00", {"tenant_iban": "DE00"}), ("Зміни місто на Одеса", {"city": "Одеса"})):
         for field in ("total_sum", "customer_edrpou"):
-            assert demo.collect(text, [field], filled)["action"] == "chat"
+            assert demo.collect(text, [field], filled)["fields"] == changed
     for text in ("Зміни умов заборонено", "sum: 700"):  # звичайний текст лишається відповіддю
         assert demo.collect(text, ["notes"], filled)["fields"] == {"notes": text}
     assert demo.collect("Телефон замовника 0990000003", ["customer_edrpou"], filled)["action"] == "chat"

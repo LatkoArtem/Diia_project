@@ -25,7 +25,7 @@ export default function Chat({ t, lang, messages, busy, example, onSend, onFillA
         {messages.map((m, i) => (
           <p key={i} className={m.role} lang={m.role === 'user' ? 'uk' : undefined}>{m.text[lang] ?? m.text}</p>
         ))}
-        {busy && <p className="note" role="status">{waitsForStart ? t.starting : t.saving}</p>}
+        {busy && <div className="note wait" role="status">{waitsForStart ? t.starting : t.saving}{waitsForStart && <i />}</div>}
         {!busy && after}
       </div>
       {example && (

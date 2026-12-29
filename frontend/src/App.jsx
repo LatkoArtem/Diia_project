@@ -4,6 +4,15 @@ import Chat from './Chat'
 import Contract from './Contract'
 import { REPLIES, TEXTS } from './texts'
 
+const OFFLINE = Object.fromEntries(Object.entries(TEXTS).map(([lang, t]) => [lang, api.IN_BROWSER ? t.noPython : t.offline]))
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+
+/** Приклад для полів групи, на які ще не відповіли. Адреси містять коми, тому їх ділить крапка з комою. */
+function sample(group, given) {
+  const answers = group?.example?.filter((_, i) => !(group.fields[i] in given)) ?? []
+  return answers.join(answers.some((a) => a.includes(',')) ? '; ' : ', ')
+}
+
 const savedLang = () => localStorage.getItem('lang') || (navigator.language.startsWith('uk') ? 'uk' : 'en')
 
 function download(content) {
@@ -41,6 +50,12 @@ export default function App() {
   const total = template ? Object.keys(template.fields).length : 0
   const done = Object.keys(answers).length
   const complete = total > 0 && done === total
+  useEffect(() => { // відповіді живуть лише на цій сторінці
+    if (!done) return
+    const warn = (e) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [done])
 
   function openSession() {
     session.current ??= api.openSession(template.code).then((s) => s.session_id)
@@ -58,7 +73,7 @@ export default function App() {
       ...Object.fromEntries(Object.entries(old).filter(([f]) => !(f in fields))),
       ...Object.fromEntries(reply.errors.map((e) => [e.field, e])),
     }))
-    if (fromChat && reply.updated_fields.length) add('note', REPLIES.saved(reply.updated_fields, template.fields))
+    if (fromChat && reply.updated_fields.length) add('note', REPLIES.saved(reply.updated_fields, template.fields, reply.current_answers))
     if (fromChat && reply.errors.length) add('error', REPLIES.wrong(reply.errors, template.fields))
 
     const next = nextGroup(reply.current_answers)
@@ -67,6 +82,9 @@ export default function App() {
     return reply
   }
 
+  /** Невдалу спробу скасовано: у договорі лишається попереднє значення, без помилки. */
+  const forget = (field) => setErrors((old) => Object.fromEntries(Object.entries(old).filter(([f]) => f !== field)))
+
   async function getFile() {
     setBusy('file')
     try {
@@ -74,7 +92,7 @@ export default function App() {
       add('bot', REPLIES.ready)
     } catch (e) {
       console.error(e)
-      add('error', { uk: TEXTS.uk.offline, en: TEXTS.en.offline })
+      add('error', OFFLINE)
     }
     setBusy('')
   }
@@ -93,7 +111,7 @@ export default function App() {
       else add('bot', reply.message ?? group.prompt)
     } catch (e) {
       console.error(e)
-      add('error', { uk: TEXTS.uk.offline, en: TEXTS.en.offline })
+      add('error', OFFLINE)
       setBusy('')
       return false
     }
@@ -102,7 +120,7 @@ export default function App() {
   }
 
   async function fillAll() {
-    for (let group; (group = nextGroup(latest.current)); ) if (!(await send(group.example))) return
+    for (let group; (group = nextGroup(latest.current)); await pause(600)) if (!(await send(sample(group, latest.current)))) return
   }
 
   function start() {
@@ -141,7 +159,7 @@ export default function App() {
           <Chat
             t={t} lang={lang} messages={messages} busy={busy} onSend={send}
             onFillAll={groups.every((g) => g.example) ? fillAll : null}
-            example={nextGroup(answers)?.example} after={complete && downloadButton}
+            example={sample(nextGroup(answers), answers)} after={complete && downloadButton}
           />
         ) : (
           <section className="intro">
@@ -155,18 +173,22 @@ export default function App() {
               </label>
             )}
             <button className="primary big" disabled={!template} onClick={start}>{t.start}</button>
-            {config && !config.failed && <p>{api.IN_BROWSER ? t.inBrowser : config.demo ? t.onServer : t.withModel}</p>}
-            <p>{t.legal}</p>
-            <p><a href="https://github.com/LatkoArtem/Diia_project">{t.code}</a></p>
           </section>
         )}
         {template ? (
           <Contract key={template.code} t={t} lang={lang} template={template} answers={answers} errors={errors}
-            active={started ? active : []} locked={!started} visible={view} onSave={(fields) => save(fields, false)} after={downloadButton} />
+            active={started ? active : []} locked={!started} visible={view} onSave={(fields) => save(fields, false)} onCancel={forget} after={downloadButton} />
         ) : (
           <section className="contract empty" role="status">
             {config ? <><p>{t.noTemplates}</p><button className="quiet" onClick={() => { setConfig(null); load() }}>{t.retry}</button></> : <p>{t.loading}</p>}
           </section>
+        )}
+        {!started && (
+          <footer>
+            {config && !config.failed && <p>{api.IN_BROWSER ? t.inBrowser : config.demo ? t.onServer : t.withModel}</p>}
+            <p>{t.legal}</p>
+            <a href="https://github.com/LatkoArtem/Diia_project">{t.code}</a>
+          </footer>
         )}
       </main>
     </div>
