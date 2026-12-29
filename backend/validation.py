@@ -7,6 +7,7 @@ import re
 MONTHS = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру")
 
 # --- 1. М'ЯКІ ВАЛІДАТОРИ (Виправляють, а не сварять) ---
+# ValueError(українською, англійською): інтерфейс показує мову, яку обрав користувач
 
 def validate_pib_soft(v: str) -> str:
     """
@@ -20,7 +21,7 @@ def validate_pib_soft(v: str) -> str:
     parts = v.split(' ')
 
     if len(parts) < 2:
-        raise ValueError("Введіть Прізвище та Ім'я (мінімум 2 слова).")
+        raise ValueError("Введіть Прізвище та Ім'я (мінімум 2 слова).", "Enter the surname and the name (at least 2 words).")
 
     # Авто-виправлення: кожне слово з великої літери. str.title() тут не підходить: "дем'яненко" стане "Дем'Яненко"
     return re.sub(r'(^|[\s-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
@@ -32,7 +33,7 @@ def validate_city_soft(v: str) -> str:
     """
     v = v.strip(' «»„“”"')
     if not v:
-        raise ValueError("Вкажіть назву міста.")
+        raise ValueError("Вкажіть назву міста.", "Enter the name of the city.")
 
     # Авто-виправлення: Перша літера велика, решта як є (щоб не псувати 'смт. Київ')
     if len(v) > 0:
@@ -44,13 +45,13 @@ def validate_enterprise(v: str) -> str:
     # Лапки вже є в шаблоні: Приватне підприємство „{{enterprise}}”
     v = v.strip(' «»„“”"\'')
     if len(v) < 2:
-        raise ValueError("Вкажіть назву підприємства.")
+        raise ValueError("Вкажіть назву підприємства.", "Enter the name of the company.")
     return v
 
 def validate_address_simple(v: str) -> str:
     v = v.strip()
     if len(v) < 3:
-        raise ValueError("Адреса занадто коротка.")
+        raise ValueError("Адреса занадто коротка.", "The address is too short.")
     return v
 
 def validate_date(v: str) -> str:
@@ -58,23 +59,23 @@ def validate_date(v: str) -> str:
     v = re.sub(r'^(\d{4})-(\d{2})-(\d{2})$', r'\3.\2.\1', v)  # так дату може повернути мовна модель
     m = re.fullmatch(r'[«„“"]?(\d{1,2})[»”“"]?(?:[./-](\d{1,2})[./-]|\s+([а-яіїєґ]+)\s+)(\d{4})(?:\s*р(?:оку|\.)?)?', v, re.I)
     if not m:
-        raise ValueError("Вкажіть дату, наприклад 15.01.2027 або 15 січня 2027 року.")
+        raise ValueError("Вкажіть дату, наприклад 15.01.2027 або 15 січня 2027 року.", "Enter a date, for example 15.01.2027 or 15 січня 2027 року.")
     day, month, word, year = m.groups()
     try:
         datetime.date(int(year), int(month or MONTHS.index(word[:3].lower()) + 1), int(day))
     except ValueError:  # немає такого дня або такого місяця
-        raise ValueError(f"Дати «{v}» немає в календарі.")
+        raise ValueError(f"Дати «{v}» немає в календарі.", f"There is no such date as “{v}” in the calendar.")
     return v
 
 def validate_edrpou_tin_checksum(v: str | int) -> str:
     """ЄДРПОУ (8) або ІПН (10). Тут залишаємо суворість, бо це офіційний код."""
     v = str(v).strip()
     if not v.isdigit():
-        raise ValueError('Код має містити тільки цифри.')
+        raise ValueError('Код має містити тільки цифри.', "The code may contain digits only.")
 
     length = len(v)
     if length not in (8, 10):
-        raise ValueError(f'Код має містити 8 (ЄДРПОУ) або 10 (ІПН) цифр. Ви ввели: {length}.')
+        raise ValueError(f'Код має містити 8 (ЄДРПОУ) або 10 (ІПН) цифр. Ви ввели: {length}.', f'The code must have 8 digits (company) or 10 (person). You entered {length}.')
     return v
 
 def validate_iban_simple(v: str) -> str:
@@ -85,10 +86,10 @@ def validate_iban_simple(v: str) -> str:
     """
     v = v.replace(" ", "").upper()
     if not v.startswith("UA"):
-         raise ValueError('IBAN має починатися з UA.')
+         raise ValueError('IBAN має починатися з UA.', "The IBAN must start with UA.")
 
     if len(v) != 29:
-        raise ValueError(f'IBAN має містити 29 символів. Ви ввели: {len(v)}.')
+        raise ValueError(f'IBAN має містити 29 символів. Ви ввели: {len(v)}.', f'The IBAN must have 29 characters. You entered {len(v)}.')
 
     return v
 
@@ -113,9 +114,9 @@ def validate_ua_phone(v: str | int) -> str:
          # Не кидаємо помилку, якщо це схоже на правду, просто повертаємо як є,
          # або кидаємо м'яку помилку
          if len(digits) < 10:
-             raise ValueError('Номер телефону занадто короткий.')
+             raise ValueError('Номер телефону занадто короткий.', "The phone number is too short.")
          if digits.startswith(('0', '80', '380')):  # український номер, у якому бракує цифри або є зайва
-             raise ValueError(f'Номер телефону має містити 10 цифр, наприклад 0991234567. Ви ввели: {len(digits)}.')
+             raise ValueError(f'Номер телефону має містити 10 цифр, наприклад 0991234567. Ви ввели: {len(digits)}.', f'A phone number has 10 digits, for example 0991234567. You entered {len(digits)}.')
 
     return full_format
 
@@ -170,14 +171,14 @@ class NadannyaPoslugSchema(BaseModel):
         """"до 5 числа" -> 5, "10 днів" -> 10"""
         digits = re.search(r'\d+', str(v))
         if not digits or int(digits[0]) == 0:
-            raise ValueError('Вкажіть число.')
+            raise ValueError('Вкажіть число.', "Enter a number.")
         return int(digits[0])
 
     @field_validator('date_act_signed')
     @classmethod
     def check_day_of_month(cls, v):
         if v > 31:
-            raise ValueError('Число місяця має бути від 1 до 31.')
+            raise ValueError('Число місяця має бути від 1 до 31.', "The day of the month must be from 1 to 31.")
         return v
 
 # --- 4. РЕЄСТР ШАБЛОНІВ ---
@@ -210,7 +211,8 @@ def normalize_answers(template_code: str, answers: dict) -> tuple[dict, list[dic
                 setattr(draft, field, value)
                 value = getattr(draft, field)
             except ValidationError as e:
-                errors.append({"field": field, "message": e.errors()[0]["msg"].replace("Value error, ", "")})
+                uk, en = e.errors()[0]["ctx"]["error"].args
+                errors.append({"field": field, "value": value, "message": {"uk": uk, "en": en}})
                 continue
         clean[field] = value
 

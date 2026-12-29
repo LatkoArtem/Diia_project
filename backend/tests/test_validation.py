@@ -49,7 +49,7 @@ def test_value_is_normalized(field, raw, saved):
 def test_wrong_value_is_rejected(field, raw, message):
     clean, errors = normalize_answers("nadannya_poslug", {field: raw, "city": "Львів"})
     assert clean == {"city": "Львів"}
-    assert [e["field"] for e in errors] == [field] and message in errors[0]["message"]
+    assert [e["field"] for e in errors] == [field] and message in errors[0]["message"]["uk"] and errors[0]["message"]["en"]
 
 
 def test_empty_values_are_skipped_and_unknown_templates_only_cleaned():

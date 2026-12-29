@@ -104,7 +104,7 @@ def test_question_is_not_taken_for_an_answer():
 @pytest.mark.parametrize("group", GROUPS)
 def test_phrase_is_not_saved_as_an_answer(group, text):
     reply = demo.collect(text, GROUPS[group]["fields"], ())
-    assert reply["action"] == "chat" and "на останньому кроці" in reply["message"]
+    assert reply["action"] == "chat" and "в самому договорі" in reply["message"]["uk"]
 
 
 @pytest.mark.parametrize("group, text", [
@@ -310,7 +310,7 @@ def test_review_asks_again_when_the_new_value_is_unclear(text):
 
 
 def test_review_asks_whose_data_it_is():
-    assert "замовника чи виконавця" in demo.review("Телефон 0990000003", ALL)["message"]
+    assert "замовника чи виконавця" in demo.review("Телефон 0990000003", ALL)["message"]["uk"]
 
 
 def test_question_does_not_change_or_confirm_anything():
@@ -351,7 +351,7 @@ def test_review_changes_a_field_of_an_own_template_by_its_name(text, fields):
 @pytest.mark.parametrize("text", ["Зміни ПІБ орендаря на Петренко Петро", "Зміни IBAN на DE00", "ПІБ: Так Ольга", "Зміни sum", "Зміни sum на", "Зміни sum на 700 і city на Одеса", "Зміни city з Ростов на Дону на Одеса", "привіт"])
 def test_review_names_the_fields_of_an_own_template_when_unsure(text):
     reply = demo.review(text, OWN)
-    assert reply["action"] == "chat" and "landlord full name, tenant full name, tenant iban, sum" in reply["message"]
+    assert reply["action"] == "chat" and "landlord full name, tenant full name, tenant iban, sum" in reply["message"]["uk"] and "Fields: landlord" in reply["message"]["en"]
 
 
 def test_answer_of_the_same_step_can_be_corrected_at_once():
