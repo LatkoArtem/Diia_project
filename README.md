@@ -32,9 +32,9 @@ On a phone the chat and the contract are two tabs. A field opens at the bottom o
 
 <img src="assets/screens/phone.webp" alt="Three phone screens: the chat, the contract with a field to fill in, and the form for changing the date" width="100%">
 
-The finished document: a downloaded DOCX rendered in a browser. All names, codes and accounts are invented.
+The finished document: a downloaded DOCX drawn in a browser, so Word may place lines a little differently. All names, codes and accounts are invented.
 
-<img src="assets/screens/document.webp" alt="Top of the contract in Ukrainian: city, date, both sides, subject and payment terms, with the answers in place of the placeholders" width="100%">
+<img src="assets/screens/document.webp" alt="Top of the contract in Ukrainian: city, date, both sides and the subject of the contract as numbered clauses, with the answers in place of the placeholders" width="100%">
 
 ## How it is built
 
