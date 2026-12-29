@@ -5,13 +5,13 @@
 </picture>
 </p>
 
-Fills a contract for legal services through a chat. You answer in your own words, the server checks every value, and the contract next to the chat fills itself in. At the end you download a Word file. It is for people who would rather answer questions than edit a form. The interface is in English and Ukrainian, the contract is in Ukrainian.
+Fills a contract for legal services through a chat. You answer in short phrases, the server checks the format of every value, and the contract next to the chat fills itself in. At the end you download a Word file. It is for people who would rather answer questions than edit a form. The interface is in English and Ukrainian. The contract is in Ukrainian, so names, cities and addresses have to be too.
 
 **[Open the live demo](https://latkoartem.github.io/Diia_project/)**: press Start, then "Fill everything with examples".
 
 <img src="assets/screens/dialogue.webp" alt="On the left a chat in English asks for phone numbers, on the right the Ukrainian contract with 5 of 16 fields filled in and the two phone fields highlighted" width="100%">
 
-A language model reads the answers. Without an API key simple rules do it instead, and the live demo works this way.
+With an API key a language model reads the answers. Without one simple rules do it, and the live demo works this way: it has no language model.
 
 > [!IMPORTANT]
 > This project has no connection to Diia, the Ukrainian government app and portal, despite the name of the repository. It does not give legal advice: show the document to a lawyer before you sign it.
@@ -21,14 +21,14 @@ A language model reads the answers. Without an API key simple rules do it instea
 ## What you can do with it
 
 - Answer questions in groups, for example both phone numbers in one message. The contract scrolls to the fields the question is about.
-- See a mistake at once: a company code with 7 digits, an IBAN of the wrong length or a date like 31 June is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
-- Click any field in the contract to change it, or write a sentence like "Зміни дату на 20 січня 2027 року" (change the date to 20 January 2027).
+- See a mistake at once: a company code with 7 digits, a city typed as "Hello" or a date like 31 June is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
+- Click any field in the contract to change it, or write a sentence like "Change the date to January 20, 2027". Ukrainian works too, and the date is written in Ukrainian either way.
 - Download a DOCX. Only the placeholders change, and the text around them keeps its formatting.
-- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Зміни sum на 700" (change sum to 700).
+- Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Change sum to 700".
 
 <img src="assets/screens/edit.webp" alt="All 16 fields are filled in. The date field is open for editing in the contract and shows an error: there is no such date as 31.06.2027 in the calendar" width="100%">
 
-On a phone the chat and the contract are two tabs, and a field opens at the bottom of the screen.
+On a phone the chat and the contract are two tabs. A field opens at the bottom of the screen, and a button leads to the next empty one.
 
 <img src="assets/screens/phone.webp" alt="Three phone screens: the chat, the contract with a field to fill in, and the form for changing the date" width="100%">
 
@@ -117,10 +117,9 @@ What was checked and how:
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
 - There is one template, a contract for legal services, and no lawyer has checked its text.
 - The page shows the text of the contract and the place of every field, not the exact Word layout: fonts, page breaks and footers are only in the file.
-- Demo mode understands short answers in Ukrainian only. It asks again when it sees that an answer is about something else, but it knows only some common phrases and can still save a stray phrase or number as an answer. Read the contract before you download it.
+- Demo mode understands short answers in Ukrainian and simple ones in English. It refuses greetings, commands and lone words that do not look like a name, but it knows only some phrases, so a stray capitalised word can still become an answer. The chat repeats what it saved. Read the contract before you download it.
 - Demo mode does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
-- The checks are simple. They look at the length of a code or an IBAN and at whether a date exists, not at checksums or registers. The fields of your own template are not checked at all.
+- The checks are simple. They look at the length of a code or an IBAN, at whether a date exists and at whether a name is in Ukrainian letters, not at checksums or registers. The fields of your own template are not checked at all.
+- A reload of the page starts a new contract. The browser asks before that.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
-
-This [video](https://youtu.be/XLWUxPAxrvM) shows an early version, when the project was called Diia.Contract. The interface has changed since then.

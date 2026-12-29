@@ -22,6 +22,13 @@ from validation import normalize_answers
     ("date", "20 січня 2027 року", "20 січня 2027 року"),
     ("date", "«5» Листопада 2027 р.", "«5» Листопада 2027 р."),
     ("date", "2027-01-15", "15.01.2027"),
+    ("date", "January 20, 2027", "20 січня 2027 року"),
+    ("date", "20 may 2027", "20 травня 2027 року"),
+    ("contract_validity_period", "1 рік", "1 року"),
+    ("contract_validity_period", "одного року", "одного року"),
+    ("contract_validity_period", "півроку", "півроку"),
+    ("enterprise", "Good Company", "Good Company"),
+    ("customer_postal_address_and_zip_code", "79000, м. Львів, вул. Вигадана, 1", "79000, м. Львів, вул. Вигадана, 1"),
 ])
 def test_value_is_normalized(field, raw, saved):
     assert normalize_answers("nadannya_poslug", {field: raw}) == ({field: saved}, [])
@@ -38,6 +45,7 @@ def test_value_is_normalized(field, raw, saved):
     ("customer_phone_number", "+380 99 123 45 6", "Ви ввели: 11"),
     ("date_act_signed", "45", "від 1 до 31"),
     ("money_transfer_deadline", "колись", "Вкажіть число"),
+    ("money_transfer_deadline", "12345", "не більше ніж 365"),
     ("enterprise", "«»", "назву підприємства"),
     ("date", "99.99.2027", "немає в календарі"),
     ("date", "29.02.2027", "немає в календарі"),
@@ -45,10 +53,22 @@ def test_value_is_normalized(field, raw, saved):
     ("date", "15 бананів 2027", "немає в календарі"),
     ("date", "15.01.27", "наприклад 15.01.2027"),
     ("date", "колись", "наприклад 15.01.2027"),
+    ("date", "June 31, 2027", "немає в календарі"),
+    ("city", "Hello", "українськими літерами"),
+    ("city", "12345", "українськими літерами"),
+    ("full_name_performer", "12345 !!!", "українськими літерами"),
+    ("full_name_customer", "Change the city to Kyiv", "українськими літерами"),
+    ("full_name_customer", "це не ім'я, а довге речення про щось інше", "лише ім'я"),
+    ("enterprise", "12345 !!!", "назву підприємства"),
+    ("customer_phone_number", "1" * 20, "занадто довгий"),
+    ("customer_postal_address_and_zip_code", "вул. Вигадана, 1", "індекс"),
+    ("customer_postal_address_and_zip_code", "Hello 79000", "українською"),
+    ("contract_validity_period", "до 31 грудня 2027 року", "а не дату"),
+    ("contract_validity_period", "Hello", "а не дату"),
 ])
 def test_wrong_value_is_rejected(field, raw, message):
-    clean, errors = normalize_answers("nadannya_poslug", {field: raw, "city": "Львів"})
-    assert clean == {"city": "Львів"}
+    clean, errors = normalize_answers("nadannya_poslug", {field: raw, "money_transfer_deadline" if field == "city" else "city": "5" if field == "city" else "Львів"})
+    assert clean == ({"money_transfer_deadline": 5} if field == "city" else {"city": "Львів"})
     assert [e["field"] for e in errors] == [field] and message in errors[0]["message"]["uk"] and errors[0]["message"]["en"]
 
 
