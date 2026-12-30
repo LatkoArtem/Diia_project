@@ -2,6 +2,7 @@ import io
 
 import pytest
 from docx import Document
+from docx.oxml.ns import qn
 
 import field_groups
 import services
@@ -48,7 +49,8 @@ def test_bold_label_does_not_make_the_whole_paragraph_bold():
     doc = build(TEMPLATE, ANSWERS)
     paragraph = next(p for p in doc.paragraphs if "<full_name_performer>" in p.text)
     bold = {run.text: bool(run.bold) for run in paragraph.runs if run.text}
-    assert bold == {"Виконавець ": True, "<full_name_performer>": False}
+    assert bold.pop("Виконавець ") is True
+    assert bold["<full_name_performer>"] is False and not any(bold.values())
 
 
 def test_missing_answers_stop_generation():
@@ -95,8 +97,10 @@ def test_outline_shows_the_text_and_the_place_of_every_field():
     assert [text(p) for p in paragraphs] == in_file
     assert {part["field"] for p in paragraphs for part in p["parts"] if isinstance(part, dict)} == set(FIELDS)
     numbers = {text(p)[:20]: p["number"] for p in paragraphs}
-    assert numbers["Предмет договору"] == "1." and numbers["Обов'язки Замовника:"] == "3.2."
-    assert numbers["підготовку та аналіз"] == "1.2.1." and numbers["Інші умови."] == "6."
+    assert numbers["Предмет договору"] == "1." and numbers["Обов’язки Замовника:"] == "3.2."
+    assert numbers["підготовку та аналіз"] == "1.2.1." and numbers["Реквізити сторін"] == "7."
+    align = {text(p)[:20]: p["align"] for p in paragraphs}
+    assert (align["Предмет договору"], align["підготовку та аналіз"], align["{{date}}"], align["ЄДРПОУ: {{customer_ed"[:20]]) == ("center", "justify", "right", "left")
 
 
 def test_outline_of_a_file_without_lists(tmp_path):
@@ -104,3 +108,15 @@ def test_outline_of_a_file_without_lists(tmp_path):
     doc.add_paragraph("Я, {{NAME}}")
     block = services.outline(doc)[-1]
     assert block["parts"] == ["Я, ", {"field": "name"}] and block["number"] == ""
+
+
+def test_template_is_laid_out_like_an_official_document():
+    doc = Document(TEMPLATE)
+    assert [(round(s.left_margin.cm, 1), round(s.right_margin.cm, 1), round(s.top_margin.cm, 1)) for s in doc.sections] == [(3.0, 1.5, 2.0)]
+    texts = [p.text for p in services.iter_paragraphs(doc)]
+    assert not [t for t in texts if "  " in t or "\t\t" in t]  # відступи роблять стилі, а не пробіли й табуляції
+    assert [t for t in texts[:-2] if not t.strip()] == []
+    footer = doc.sections[0].footer.paragraphs[0]
+    assert "PAGE" in footer._p.xml  # номер сторінки рахує Word, він не надрукований
+    languages = {e.get(qn("w:val")) for root in (doc.element, doc.styles.element) for e in root.iter(qn("w:lang"))}
+    assert languages <= {"uk-UA", None}  # інакше Word підкреслить українські слова

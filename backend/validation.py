@@ -68,7 +68,7 @@ def validate_city_soft(v: str) -> str:
     return v
 
 def validate_enterprise(v: str) -> str:
-    # Лапки вже є в шаблоні: Приватне підприємство „{{enterprise}}”
+    # Лапки вже є в шаблоні: Приватне підприємство «{{enterprise}}»
     v = v.strip(' «»„“”"\'')
     if len(v) < 2 or not re.search(r"[^\W\d_]", v):
         raise ValueError("Вкажіть назву підприємства.", "Enter the name of the company.")

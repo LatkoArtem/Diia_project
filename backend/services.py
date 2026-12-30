@@ -50,7 +50,7 @@ def outline(doc) -> list[dict]:
         return {
             "number": label(p),
             "parts": [part for part in parts if part],
-            "align": {WD_ALIGN_PARAGRAPH.CENTER: "center", WD_ALIGN_PARAGRAPH.RIGHT: "right"}.get(align, "left"),
+            "align": {WD_ALIGN_PARAGRAPH.CENTER: "center", WD_ALIGN_PARAGRAPH.RIGHT: "right", WD_ALIGN_PARAGRAPH.JUSTIFY: "justify"}.get(align, "left"),
             "bold": bool(runs) and all(r.bold or (r.bold is None and style.font.bold) for r in runs),
         }
 

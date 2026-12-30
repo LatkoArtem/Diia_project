@@ -8,10 +8,12 @@
     "build": "vite build",
     "build:pages": "python ../backend/export_templates.py > src/browser/templates.json && vite build --mode pages",
     "lint": "eslint .",
+    "test": "node --test src/*.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/golos-text": "^6.0.0",
+    "@fontsource-variable/source-sans-3": "^6.0.1",
+    "@fontsource-variable/source-serif-4": "^6.0.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
