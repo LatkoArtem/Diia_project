@@ -8,7 +8,7 @@
   --blank: #fbede6; --blank-line: #c67b5a; --blank-text: #8f3e20; --blank-active: #f6ddd1; --flash: #f3c9b5; --written: #d5cfbf;
   --error: #a3242f; --error-bg: #fcecec; --off: #e6e2d6; --off-text: #6b6a64;
   --shadow-sheet: 0 1px 2px #1f1e1d14, 0 12px 32px -12px #1f1e1d29; --shadow-pop: 0 2px 6px #1f1e1d14, 0 16px 40px -8px #1f1e1d40; --shadow-input: 0 1px 3px #1f1e1d0f, 0 6px 20px -8px #1f1e1d1f;
-  --serif: 'Source Serif 4', Georgia, serif; --sans: 'Source Sans 3', system-ui, sans-serif;
+  --serif: 'Source Serif 4', 'Serif Fallback', Georgia, serif; --sans: 'Source Sans 3', 'Sans Fallback', system-ui, sans-serif;
   --radius: 10px; --radius-card: 16px; --radius-input: 22px;
   --fast: 140ms ease-out;
   font: 16px/1.5 var(--sans);
@@ -49,7 +49,7 @@ a { color: var(--link); text-underline-offset: 3px; }
 .work { --left: clamp(380px, 35%, 520px); position: fixed; inset: var(--top, 0) 0 auto; height: var(--height, 100dvh); container: app / size; contain: layout; }
 main { display: contents; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 0 12px; padding: 14px 12px 10px 28px; }
-.name { display: flex; align-items: center; gap: 10px; font: 600 18px/1 var(--serif); letter-spacing: -.005em; white-space: nowrap; }
+.name { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 10px; font: 600 18px/1 var(--serif); letter-spacing: -.005em; white-space: nowrap; }
 nav { display: none; }
 .contract { grid-area: 1 / 2 / -1 / 3; margin: 12px 12px 12px 0; border-radius: var(--radius-card); background: var(--panel); overflow: hidden; }
 
@@ -203,14 +203,14 @@ progress::-moz-progress-bar { background: var(--accent); }
   header { flex-wrap: wrap; padding: 6px 8px 6px 16px; }
   .contract { grid-area: auto; margin: 0; border-radius: 0; }
 
-  .start { height: auto; min-height: 100dvh; grid-template-rows: none; }
+  .start { height: auto; min-height: 100dvh; grid-template-rows: none; align-content: start; }
   .intro { padding: 20px 20px 28px; }
   .intro h1 { font-size: 38px; }
   .lead { margin-top: 16px; }
   .go { margin-top: 24px; }
   .go .big { width: 100%; }
   .go span { width: 100%; text-align: center; }
-  .start .contract { max-height: 460px; mask: linear-gradient(#000 78%, #0000); }
+  .start .contract { height: 460px; /* стільки ж, поки договір вантажиться: сторінка не стрибає */ mask: linear-gradient(#000 78%, #0000); }
   .start .scroll { overflow: hidden; }
   footer { padding: 24px 20px; font-size: 15px; }
 

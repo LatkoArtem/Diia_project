@@ -181,7 +181,7 @@ export default function App() {
             )}
             <div className="go">
               <button className="primary big" disabled={!template} onClick={start}>{t.start}</button>
-              {template && <span>{t.size(groups.length, total)}</span>}
+              <span>{template ? t.size(groups.length, total) : '\u00a0'}</span>
             </div>
           </section>
         )}
@@ -196,7 +196,7 @@ export default function App() {
         )}
         {!started && (
           <footer>
-            {config && !config.failed && <p>{api.IN_BROWSER ? t.inBrowser : config.demo ? t.onServer : t.withModel}</p>}
+            {(api.IN_BROWSER || (config && !config.failed)) && <p>{api.IN_BROWSER ? t.inBrowser : config.demo ? t.onServer : t.withModel}</p>}
             <p>{t.legal} <a href="https://github.com/LatkoArtem/Diia_project">{t.code}</a></p>
           </footer>
         )}
