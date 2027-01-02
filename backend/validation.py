@@ -12,8 +12,30 @@ GENITIVE = {"рік": "року", "роки": "років", "місяць": "м�
             "один": "одного", "два": "двох", "три": "трьох"}
 
 # Форми власності, для яких цей шаблон не підходить: у ньому надруковано «Приватне підприємство»
-OTHER_FORM = (r"ТОВ|ТзОВ|ТДВ|АТ|ПАТ|ПрАТ|ВАТ|ЗАТ|ФОП|СПД|ДП|КП|ГО|ОСББ|ФГ|СФГ|LLC|Ltd|Inc|JSC|товариств\w*(?:\s+з\s+\w+\s+\w+)?|акціонерн\w+\s+товариств\w*"
-              r"|(?:державн|комунальн|спільн|дочірн)\w+\s+підприємств\w*|фізичн\w+\s+особ\w*(?:\s*[-–—]\s*підприєм\w+)?|фермерськ\w+\s+господарств\w*|кооператив\w*")
+OTHER_FORM = (r"ТОВ|Т\.\s?О\.\s?В\.?|ТзОВ|ТДВ|АТ|ПАТ|ПрАТ|ВАТ|ЗАТ|ФОП|СПД|ДП|КП|КНП|ГО|ОСББ|ФГ|СФГ|LLC|Ltd|Inc|JSC"
+              r"|(?:[\w'’ʼ-]+(?:е|ого)\s+){0,2}товариств\w*(?:\s+з\s+\w+\s+\w+)?|(?:державн|комунальн|спільн|дочірн|казенн)\w+(?:\s+[\w'’ʼ-]+(?:е|ого))*\s+підприємств\w*"
+              r"|фізичн\w+\s+особ\w*(?:\s*[-–—]\s*підприєм\w+)?|фермерськ\w+\s+господарств\w*|кооператив\w*|громадськ\w+\s+організаці\w*|благодійн\w+\s+(?:фонд|організаці)\w*")
+# Назва в лапках, зокрема з лапками всередині: «Торговий дім "Ромашка"»
+QUOTED = r"(?:«(?:[^«»]|«[^«»]*»)+»|[„“\"][^”“\"]+[”“\"])"
+SMALLTALK = (r"\W*(?:так|ні|ок|ok|добре|гаразд|далі|стоп|дякую|спасибі|привіт|вітаю|здрастуйте|до\s+побачення"
+             r"|добр(?:ий|ого|ої)\s+(?:день|ранок|вечір|дня|ранку|вечора|ночі))\W*")
+
+# Міста на -а та -я, які впізнаємо й у знахідному відмінку («Одесу»), і в інших («Одеси», «Одесі»). Назви на -ка, -иця, -ія та -ава видно без списку
+CITIES_A = ("алушт|балт|борзн|буд|буч|волновах|ворожб|герц|городн|деражн|долин|дружб|золотонош|ічн|кодим|коломи|мен|мереф|надвірн|одес|помічн|попасн|праг|риг|роздільн"
+            "|середин|сквир|славут|сміл|таращ|теребовл|вишн|шпол|ялт")
+ACCUSATIVE = (rf"(?<![\w'’ʼ])(?!(?:турк|йорк|городк)у(?!\w))(?:{CITIES_A}|[\w'’ʼ]*(?:[^\W_аеєиіїоуюя]к|иц|(?<!сл)[ая]в|братислав|[кр]в|і))[ую](?![\w'’ʼ])"
+              r"|[\w'’ʼ]*[вклнрсхш][ую](?=\s\w)")  # прикметник: «Білу Церкву»
+# Закінчення, яких назва міста в називному відмінку майже не має. Винятки нижче, решту людина бере в лапки
+OTHER_CASE = (r"^(?:[ву]|на|до|зі?|із|смт|с|село|селище)(?![\w'’ʼ-])|^(?-i:[а-яіїєґ]).*\s(?-i:[А-ЯІЇЄҐ])"  # «в Одесі», «краще Одеса»
+              r"|^\S+[сцз]ьк[ау]$|(?:[оеє]в[аіу]|ому|ого|(?:ій|ої|ого|их)\s.*|(?:город|град|дніпр|житомир|херсон|йорк)а|поля|[ая]х|[бвдзлмпрстфжшн]і|[иі]ї|(?:и|[аяо][вн]|їн|[рптд])ці|(?:[ая]в|[ії]вк)и"
+              rf"|(?<![\w'’ʼ])(?:{CITIES_A})[иі]|[^\W_аеоу]у|ю)$")
+NOT_A_CASE = (r"(?<![\w'’ʼ])(?:нью|баку|порту|катманду|тарту|пярну|корфу|паулу|тбілісі|делі|маямі|майамі|найробі|дабі|джібуті|барі|алегрі|рені|плавні|ківерці|кошиці|лозова|женева|нова"
+              r"|долинська|руська|бузька|дніпровська|мостиська|монастириська|родинська)(?!\w)")
+
+# Основи жіночих імен: «Анна» називний відмінок, «Анни» родовий. Олександра, Богдана чи Євгенія сюди не входять: так само звучить родовий відмінок чоловічого імені
+WOMEN = ("алін|алл|альбін|анастасі|анжел|анжелік|анн|антонін|василин|веронік|вікторі|вір|галин|ганн|дарин|дарі|діан|емілі|єв|єлизавет|жанн|зінаїд|злат|зо|зорян|іванн|інн|ірин"
+         "|каролін|катерин|ксені|ларис|ліді|лілі|людмил|маргарит|марин|марі|мелані|наді|натал|наталі|нел|нін|оксан|олен|ольг|полін|раїс|світлан|сніжан|соломі|софі|таїсі|тамар|тетян"
+         "|улян|христин|юлі|ярин")
 
 def ukrainian_date(text: str) -> str:
     """Дати, яких договір українською не знає: 2027-01-20 -> 20.01.2027, January 20, 2027 -> 20 січня 2027 року"""
@@ -35,22 +57,27 @@ def genitive(period: str) -> str:
 # --- 1. М'ЯКІ ВАЛІДАТОРИ (Виправляють, а не сварять) ---
 # ValueError(українською, англійською): інтерфейс показує мову, яку обрав користувач
 
-def validate_pib_soft(v: str) -> str:
+def without_full_stop(v: str) -> str:
+    """Кінець речення не частина значення: «Одеса.» -> «Одеса». Крапка після ініціалу лишається: «Петренко П.П.»"""
+    return re.sub(r"(?<![\s.]\w)(?<=[\w»”“\"])[.!]+$", "", v.strip())
+
+def validate_pib_soft(v: str, example: str = "Петренко Петро Петрович") -> str:
     """
     М'яка перевірка ПІБ:
     - Автоматично робить перші літери великими.
     - Видаляє зайві пробіли.
     - Вимагає хоча б 2 слова.
     """
-    v = v.strip(' «»„“”"')
+    v = without_full_stop(v).strip(' «»„“”"')
     v = re.sub(r'\s+', ' ', v)
+    v = re.sub(r"^(?:в особі )?директор\w* ", "", v, flags=re.I)  # «в особі директора» вже надруковано в шаблоні
     parts = v.split(' ')
 
     if len(parts) < 2:
         raise ValueError("Введіть Прізвище та Ім'я (мінімум 2 слова).", "Enter the surname and the name (at least 2 words).")
-    if not re.fullmatch(rf"[{UKRAINIAN}'’ʼ. -]+", v) or len(parts) > 5:
-        raise ValueError("Напишіть лише ім'я, українськими літерами й без цифр, наприклад Петренко Петро Петрович.",
-                         "Write only the name, in Ukrainian letters and without digits, for example Петренко Петро Петрович.")
+    if not re.fullmatch(rf"[{UKRAINIAN}'’ʼ. -]+", v) or len(parts) > 5 or re.fullmatch(SMALLTALK, v, re.I) or re.search(r"\s(?:чи|або|та|і|й)\s", v, re.I):
+        raise ValueError(f"Напишіть лише ім'я, українськими літерами й без цифр, наприклад {example}.",
+                         f"Write only the name, in Ukrainian letters and without digits, for example {example}.")
 
     # Авто-виправлення: кожне слово з великої літери. str.title() тут не підходить: "дем'яненко" стане "Дем'Яненко"
     return re.sub(r'(^|[\s.-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
@@ -62,13 +89,17 @@ def validate_genitive(v: str) -> str:
     """
     words = [w for w in v.split() if not w.endswith(".")]
     same = [w for w in words if re.search(r"(?:[бвгґджзйклмнпрстфцчшщь]|(?<![иі])х|[клр]о)$", w)]  # прізвище «Черних» не відмінюється
-    if re.search(r"[ії]вна\b", v) or len(same) > 1 or same and any(w[-1] not in "иії" for w in words if w not in same):
+    if same and len(words) == 1:
+        raise ValueError("З ініціалами не видно відмінка. Напишіть ім'я повністю, наприклад Іваненка Івана Івановича.",
+                         "Initials hide the grammatical case. Write the full name in the genitive, for example Іваненка Івана Івановича.")
+    nominative = rf"(?<![\w'’ʼ])(?:(?:{WOMEN})[ая]|микола|микита|ілля|лука|кузьма|сава|хома)(?![\w'’ʼ])|(?:[ії]вна|[сцз]ька)(?!\w)"
+    if re.search(nominative, v, re.I) or len(same) > 1 or same and any(w[-1] not in "иії" for w in words if w not in same):
         raise ValueError("Потрібен родовий відмінок, як у фразі «в особі директора Іваненка Івана Івановича».",
                          "The name needs the genitive case, as in «в особі директора Іваненка Івана Івановича».")
     return v
 
 def validate_nominative(v: str) -> str:
-    if re.search(r"(?:[оеє]вича|лліча|енка|[ії]вни)\b", v):
+    if re.search(rf"(?:[оеє]вича|лліча|енка|[ії]вни|ого|ої)\b|(?<![\w'’ʼ])(?:{WOMEN})[иї]\b", v, re.I):
         raise ValueError("Потрібен називний відмінок, наприклад Петренко Петро Петрович.",
                          "The name needs the nominative case, for example Петренко Петро Петрович.")
     return v
@@ -77,28 +108,32 @@ def validate_city_soft(v: str) -> str:
     """
     М'яка перевірка міста:
     - Автоматично робить першу літеру великою.
-    - Повертає знахідний відмінок до називного: «зміни місто на Білу Церкву» -> «Біла Церква».
-    - Про інші відмінки просить написати назву ще раз.
+    - Повертає знахідний відмінок до називного, коли назву видно напевно: «зміни місто на Білу Церкву» -> «Біла Церква».
+    - Інші відмінки й невідомі назви на -у просить написати ще раз. Назву в лапках лишає такою, як є: «Тарту» не відмінюється.
     """
-    v = re.sub(r"^(?:м[.\s]|місто\s)\s*", "", v.strip(' «»„“”"'), flags=re.I)  # «м.» уже надруковано в шаблоні
-    if not v:
+    v = re.sub(r"^(?:м[.\s]|місто\s)\s*", "", without_full_stop(v), flags=re.I)  # «м.» уже надруковано в шаблоні
+    exact, v = re.fullmatch(QUOTED, v), v.strip(' «»„“”"')
+    if not v or not exact and re.search(rf"^{SMALLTALK}$|(?<![\w-])(?-i:ПП|{OTHER_FORM})(?![\w-])", v, re.I):
         raise ValueError("Вкажіть назву міста.", "Enter the name of the city.")
     if not re.fullmatch(rf"[{UKRAINIAN}][{UKRAINIAN}'’ʼ. -]+", v):
         raise ValueError("Напишіть місто українськими літерами, наприклад Львів.", "Write the city in Ukrainian letters, for example Львів.")
+    if re.search(r"\s(?:чи|або|та|і|й)\s|\w\w\.\s", v, re.I):
+        raise ValueError("Вкажіть лише одне місто.", "Enter one city only.")
 
-    if re.match(r"(?:[ву]|на|до|зі?|із|смт|с|село|селище)(?![\w'’ʼ-])", v, re.I) or re.search(r"[оеє]в[іу]$|ому(?!\w)|^(?!\S*у-)\S+[сцз]ьку$", v, re.I):
-        raise ValueError("Напишіть лише назву міста в називному відмінку: Одеса, а не «в Одесі».",
-                         "Write only the name of the city, in the nominative case: Одеса, not «в Одесі».")
-
-    # Українські міста в називному відмінку на -у та -ю не закінчуються, а ці закордонні не відмінюються
-    if not re.search(r"^(?:баку|порту|катманду)$|-на-", v, re.I):
-        v = re.sub(r"(?<=\w)[уюУЮ](?![\w'’ʼ])", lambda m: "аяАЯ"["уюУЮ".index(m[0])], v)
+    if not exact and not re.search(r"[\s-]на[\s-]", v, re.I):  # «Франкфурт-на-Одері», «Ростов-на-Дону»
+        name = v if re.search(r"[сцз]ьку$", v, re.I) and not re.search(r"у-", v, re.I) else re.sub(ACCUSATIVE, lambda m: m[0][:-1] + "аяАЯ"["уюУЮ".index(m[0][-1])], v, flags=re.I)
+        if re.search(OTHER_CASE, re.sub(NOT_A_CASE, "", name, flags=re.I), re.I):
+            raise ValueError("Напишіть лише назву міста в називному відмінку: Одеса, а не «в Одесі». Якщо назва саме така, візьміть її в лапки.",
+                             "Write only the name of the city, in the nominative case: Одеса, not «в Одесі». If the name is exactly like this, put it in quotation marks.")
+        v = name
     return v[0].upper() + v[1:]
 
 def validate_enterprise(v: str) -> str:
     # Лапки вже є в шаблоні: Приватне підприємство «{{enterprise}}»
-    v = re.sub(r"^(?:ПП(?!\w)|приватне\s+підприємство)\s*", "", v.strip(), flags=re.I)
-    if re.match(rf"\W*(?:{OTHER_FORM})(?!\w)", v, re.I) or re.search(rf"(?<!\w)(?:{OTHER_FORM})\W*$", v, re.I):
+    v = re.sub(r"^(?:ПП(?!\w)|приватне\s+підприємство)\s*", "", without_full_stop(v), flags=re.I)
+    form = rf"(?<!\w)(?:{OTHER_FORM})(?!\w)"
+    unquoted = re.sub(QUOTED, "", v)  # «Калина» ТОВ (Львів)
+    if re.search(rf"^\W*{form}|{form}\W*$", v, re.I) or unquoted != v and re.search(form, unquoted):
         raise ValueError("Цей шаблон лише для приватного підприємства (ПП). Для ТОВ, АТ чи ФОП потрібен інший договір.",
                          "This template is only for a private enterprise (ПП). A ТОВ, АТ or ФОП needs another contract.")
     # Зовнішні лапки знімаємо лише парою: у назві «Торговий дім "Ромашка"» остання лапка своя
@@ -215,7 +250,7 @@ def validate_days(v: str) -> str:
 
 # --- 2. ТИПИ ДАНИХ (ANNOTATED) ---
 
-DirectorName = Annotated[str, AfterValidator(validate_pib_soft), AfterValidator(validate_genitive)]
+DirectorName = Annotated[str, AfterValidator(lambda v: validate_pib_soft(v, "Іваненка Івана Івановича")), AfterValidator(validate_genitive)]
 PerformerName = Annotated[str, AfterValidator(validate_pib_soft), AfterValidator(validate_nominative)]
 SoftCity = Annotated[str, AfterValidator(validate_city_soft)]
 EnterpriseName = Annotated[str, AfterValidator(validate_enterprise)]

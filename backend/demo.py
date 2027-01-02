@@ -7,7 +7,7 @@ import re
 
 from field_groups import FIELD_GROUPS
 from field_metadata import FIELD_METADATA, get_title
-from validation import MONTHS, OTHER_FORM, genitive, ukrainian_date
+from validation import MONTHS, OTHER_FORM, QUOTED, SMALLTALK, genitive, ukrainian_date
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
 DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?)"
@@ -32,7 +32,7 @@ PARTY_PATTERNS = {
 # Підписи, з яких видно, чиє це значення: «Місто: Київ», «ПП Калина», «оплата 5 днів»
 LABELS = {
     "city": r"\bміст[оаі]\b|\bм(?=[.\s])",
-    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])",
+    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:називається|зветься)\b|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])",
     "date": r"\bдат[аиу]\b",
     "date_act_signed": r"\bакт\w*|\bчисл\w*",
     "money_transfer_deadline": r"\b(?:оплат|переказ|перерахув)\w*|\bдн\w*(?=\s*[:—–-])",
@@ -50,8 +50,11 @@ PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можн�
 # «місто на Одеса», «місто з Києва на Одеса» — це вже виправлення, а не назва
 VALUE = rf"(?!(?-i:на|з|із|зі)\s)(?P<words>(?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
 
-# Назва з лапками всередині: «Торговий дім "Ромашка"». Без підпису вона має починатися з великої літери на початку відповіді чи після коми
-QUOTED = r"(?:«(?:[^«»]|«[^«»]*»)+»|[„“\"][^”“\"]+[”“\"])"
+# Форма після назви: «Калина» ТОВ, Калина (ФОП). Беремо разом із назвою, щоб validation.py пояснив, чому цей шаблон не підходить
+FORM = rf"(?<!\w)(?:{OTHER_FORM})(?!\w)"
+NAME_AND_FORM = (rf"(?:^|(?<=[,;!\n])|(?:{LABELS['enterprise']}){AFTER_LABEL}|(?=[«„“\"]))\s*(?<!\w)(?=[\w«„“\"])((?:{QUOTED}|(?!{BASIC})[^,;!\n«„“\"])+?[\s,:—–-]*"
+                 rf"(?:\(\s*{FORM}\s*\)|{FORM}(?=\W*(?:[,;!\n]|$)|\s+(?:{BASIC}|(?-i:[увз]|на|до|із|зі|та|й|і)\s))))")
+# Назва без підпису має починатися з великої літери на початку відповіді чи після коми
 BEFORE_QUOTES = rf"(?P<before>(?=(?-i:[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)\s*{QUOTED}"
 
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
@@ -71,16 +74,18 @@ KEYWORDS = [
 ]
 WORDS = {"city", "enterprise", "full_name"}  # відповідь словами, решта полів містить цифри
 ENDING = r"(?:[аеиіоуюя]|і[їюя]|ів|ом|ою|ок|ку|ки|ання)?"  # «телефон», «телефону», але не «Телефонна»
-IS = r"(?:має\s+бути|буде|це|is|will\s+be|should\s+be)"  # «місто має бути Одеса»: ці слова не частина назви
+# «місто має бути Одеса», «місто краще Одеса»: ці слова не частина назви, коли стоять одразу після назви поля
+IS = (r"(?:(?:має|мало|мав|мала|мусить|повин\w+)\s+бути|(?:нехай|хай)(?:\s+буде)?|буде|це|краще|тепер|називається|зветься"
+      r"|is(?:\s+(?:called|named))?|(?:will|should|must)\s+be|has\s+(?:to|на)\s+be)")
+FIELD_IS = re.compile(rf"((?:{'|'.join(pattern for pattern, _ in KEYWORDS)})(?-i:[а-яіїєґ'’ʼ\s-]{{0,60}}?))\s+{IS}\s", re.I)
 CONFIRM = r"генеруй|\bзавантаж\w*|\bскача\w*|\bфайл\b|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
 CHANGE = r"\b(?:(?:змін|замін|виправ|онов|постав)\w*|change|set|update|replace)\b"
 TO = r"(?<!\S)(?:на|to)(?!\S)"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
 # Пояснення до назв полів у підсумку: користувач може скопіювати назву разом із ними
 HINTS = r"\s*\((?:в\s\w+\sвідмінку|8 цифр|1-31)\)|,\s*де укладається договір|,\s*без форми власності й лапок|\sз\sіндексом"
-SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|далі|стоп|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
 UNKNOWN = r"\bне\s+(?:знаю|пам)"
-FILLER = r"^(?:(?:піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
+FILLER = r"^(?:(?:в\s+особі|піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
 GREETING = r"(?:hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|afternoon|evening|day))"
 # Відповідь англійською: службові слова зводимо до українських, далі працюють ті самі правила. Порядок важливий.
 ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
@@ -91,12 +96,14 @@ ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
     (r"(?:the\s+)?(?:customer|client)(?:['’]?s)?", "замовника"), (r"(?:the\s+)?(?:contractor|performer)(?:['’]?s)?", "виконавця"),
     (r"(?:the\s+)?(?:company\s+|tax\s+)code", "код"), (r"(?:the\s+)?(?:phone(?:\s+number)?|telephone)", "телефон"),
     (r"(?:the\s+)?(?:bank\s+)?account(?:\s+number)?", "рахунок"), (r"(?:the\s+)?(?:postal\s+)?address", "адреса"),
+    (r"limited\s+liability\s+company", "LLC"), (r"joint[\s-]stock\s+company", "JSC"), (r"sole\s+(?:trader|proprietor)", "ФОП"),
+    (r"(?:state|municipal)\s+(?:enterprise|company)", "державне підприємство"), (r"(?:the\s+)?private\s+(?:enterprise|company)", "ПП"),
     (r"(?:the\s+)?company(?:\s+name)?", "підприємство"), (r"(?:the\s+)?(?:director(?:['’]s\s+name)?|(?:full\s+)?name)", "ПІБ"),
     (r"(?:the\s+)?city", "місто"), (r"(?:the\s+)?(?:contract\s+|validity\s+)?(?:period|term|duration)", "строк"),
     (r"(?:the\s+)?(?:contract\s+)?date", "дата"), (r"(?:the\s+)?(?:day\s+(?:when\s+)?)?(?:the\s+)?act(?:\s+is\s+signed)?", "акт"),
     (r"to\s+pay|for\s+payment", "на оплату"), (r"payment", "оплата"),
     (r"days?", "днів"), (r"months?", "місяців"), (r"1\s+year|one\s+year", "1 рік"), (r"years", "роки"),
-    (r"(\d+)(?:st|nd|rd|th)", r"\1 числа"), (r"and", "та"), (r"to", "на"),
+    (r"(\d+)(?:st|nd|rd|th)", r"\1 числа"), (r"and", "та"), (r"or", "чи"), (r"to", "на"),
 )]
 TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
 
@@ -105,7 +112,7 @@ def _translate(text):
     """Назви в лапках не чіпаємо: «Good Company» лишається собою. Привітання серед значень теж: місто «Hello» має пояснити validation.py."""
     text = re.sub(rf"^\s*{GREETING}\s*[!.]\s*", "", text, flags=re.I)
     parts = re.split(r"([«„“\"].+?[»”“\"])", ukrainian_date(text))
-    for pattern, uk in [*ENGLISH, (re.compile(rf"(?<=[а-яіїєґ])\s+{IS}\s", re.I), ": ")]:
+    for pattern, uk in [*ENGLISH, (FIELD_IS, r"\1: ")]:
         parts[::2] = [pattern.sub(uk, part) for part in parts[::2]]
     return "".join(parts)
 
@@ -194,7 +201,9 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
                 text = re.sub(r"(?:\bзамовни\w*[\s:,—–-]*)?(?:\bв\s+особі\s+)?\bдиректор\w*(?:\s+замовни\w*)?", "замовника ", text, flags=re.I)
             values = _extract_parties(kind, text, fields, filled)
             surely = not collecting or kind != "full_name" or len(values) > 1 or all(map(_like_a_name, values.values()))
-            return values if surely else {}
+            # «ПІБ виконавця наче Сидоренко Сидір»: мала літера перед великими видає зайве слово
+            stray = kind == "full_name" and any(re.match(r"[а-яіїєґ].*\s[А-ЯІЇЄҐ][а-яіїєґ]", v) for v in values.values())
+            return values if surely and not stray else {}
 
     found, rest = {}, text
 
@@ -214,7 +223,12 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     rest = re.sub(rf"{DATE}|(?<!\d)\d{{4,}}\s*р(?:ок\w*|\.)", ";", rest, flags=re.I)  # зайва дата не є ні числом, ні строком
 
     company = rf"(?:(?:{LABELS['enterprise']}){AFTER_LABEL})"
-    take("enterprise", rf"([«„“\"]?(?<!\w)(?:{OTHER_FORM})(?!\w)\s*(?=[^\s,;])(?:{QUOTED}|[^,;\n«„“\"])+)")  # чому ТОВ не підходить, пояснює validation.py
+    take("enterprise", NAME_AND_FORM)
+    take("enterprise", rf"([«„“\"]?{FORM}\s*(?=[^\s,;])(?:{QUOTED}|[^,;\n«„“\"])+)")  # чому ТОВ не підходить, пояснює validation.py
+    # Місто теж буває в лапках: «Тарту» не відмінюється. Без підпису це місто, коли в лапках дві відповіді поспіль або назву вже записано
+    take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}({QUOTED})")
+    only_city = "enterprise" in filled and "city" not in filled and not re.search(LABELS["enterprise"], rest, re.I)
+    take("city", rf"(?:^|(?<=[,;!\n]))\s*({QUOTED})\s*" + (r"(?=[,;!\n]|$)" if only_city else rf"[,;\n]\s*(?={company}?{QUOTED})"))
     take("enterprise", rf"{company}({BEFORE_QUOTES})")
     if m := re.search(rf"(?:^|(?<=[,;!\n]))\s*{BEFORE_QUOTES}", rest, re.I):
         # «Львів "Ромашка"» це місто й назва, якщо міста ще немає ні тут, ні в попередніх відповідях
@@ -231,10 +245,13 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
 
     # Решту розкладаємо за порядком, але не тоді, коли лишився підпис: значення при ньому не розпізнано
     words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w]
+    greeted = any(re.fullmatch(SMALLTALK, part, re.I) for part in re.split(r"[;,\n]", rest))  # «Привіт, Калина, 15.01.2027»: чого бракує, не видно
     unclear = any(re.search(PHRASE, w, re.I) or not re.search(r"[^\W\d]", w) for w in words) or ":" in "".join(words)
     if not unclear and not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found):
         empty = [f for f in ("city", "enterprise") if f in fields and f not in found and f not in filled]
-        if not collecting or all(map(_like_a_name, words)) or len(words) == len(empty) > 1 and re.match("[а-яіїєґ]", words[0]):
+        if greeted and "date" in found and len(words) < len(empty):
+            pass
+        elif not collecting or all(map(_like_a_name, words)) or len(words) == len(empty) > 1 and re.match("[а-яіїєґ]", words[0]):
             guess(["city", "enterprise"], words)
 
     rest = re.sub(rf"{NUMBER}\s*[–-]\s*\d+", ";", rest)  # «5-7 днів»: котре з двох, не вгадуємо
@@ -252,6 +269,12 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     if len(fields) == 1 or not re.search(TERMS, rest, re.I):
         guess(["date_act_signed", "money_transfer_deadline"], re.findall(rf"\d+{KIND}", rest))
 
+    if " " in found.get("city", "") and re.search(rf"{re.escape(found['city'])}\s*(?:[«„“\"]|{FORM})", text, re.I):
+        del found["city"]  # «Львів Кафе «Ранок»»: де закінчується місто й починається назва, без коми не видно
+        if not re.search(FORM, found.get("enterprise", ""), re.I):
+            found.pop("enterprise", None)
+    if re.search(r"\b(?:чи|або)\b", found.get("enterprise", ""), re.I) and not re.search(QUOTED, text):
+        del found["enterprise"]  # «Калина чи Зоря»: дві назви. Одну з таким словом людина бере в лапки
     if period := found.get("contract_validity_period"):
         found["contract_validity_period"] = genitive(period)
     return found
@@ -380,8 +403,7 @@ def review(text: str, all_fields: list[str]) -> dict:
             "en": "Write the name in quotation marks exactly as it should appear in the contract. For example: company «Калина»."}}
     found = extract(value, [field])
     if not found:  # значення без назви поля на цьому етапі не впізнати, тому просимо все одним реченням
-        example = FIELD_METADATA[field]["example"]
         return {"action": "chat", "message": {
-            "uk": f"Не вдалося розпізнати нове значення. Напишіть назву поля і значення разом. {title['uk']}, приклад значення: {example}",
-            "en": f"I could not read the new value. Write the field and the value together. {title['en']}, for example: {example}"}}
+            "uk": f"Не вдалося розпізнати нове значення. Напишіть назву поля і значення разом, наприклад: {title['uk']} {EXAMPLES[field]}",
+            "en": f"I could not read the new value. Write the field and the value together, for example: {title['en']} {EXAMPLES[field]}"}}
     return {"action": "update", "fields": found, "message": {"uk": f"Змінюю: {title['uk']}.", "en": f"Changing: {title['en']}."}}

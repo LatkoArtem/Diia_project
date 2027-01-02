@@ -97,6 +97,34 @@ def saved(reply):
     ("Торговий дім \"Ромашка\"", {"enterprise": "Торговий дім \"Ромашка\""}, []),
     ("Львів \"Ромашка\"", {"city": "Львів", "enterprise": "Ромашка"}, []),
     ("Компанія «Калина», Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Львів, «Калина» ТОВ, 15.01.2027", {"city": "Львів", "date": "15.01.2027"}, ["enterprise"]),
+    ("«Калина» ТОВ", {}, ["enterprise"]),
+    ("місто Львів «Калина» ТОВ", {"city": "Львів"}, ["enterprise"]),
+    ("Калина (ТОВ), Львів", {"city": "Львів"}, ["enterprise"]),
+    ("Львів, «Калина», ФОП", {"city": "Львів"}, ["enterprise"]),
+    ("Калина ТОВ у Львові", {}, ["enterprise", "city"]),
+    ("Кафе «Ранок» АТ, Львів", {"city": "Львів"}, ["enterprise"]),
+    ("Т.О.В. «Калина», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("КНП «Лікарня», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("комунальне некомерційне підприємство «Лікарня №1»", {}, ["enterprise"]),
+    ("Приватне акціонерне товариство «Зоря»", {}, ["enterprise"]),
+    ("limited liability company «Kalyna», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("private enterprise «Калина», Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Місто: Привіт", {}, ["city"]),
+    ("місто: Дякую", {}, ["city"]),
+    ("Привіт, Калина, 15.01.2027", {"date": "15.01.2027"}, []),
+    ("Добрий день, Львів, Калина, 15.01.2027", {"city": "Львів", "enterprise": "Калина", "date": "15.01.2027"}, []),
+    ("місто Львів чи Київ", {}, ["city"]),
+    ("City: Львів or Київ", {}, ["city"]),
+    ("Львів чи Київ", {}, []),
+    ("назва Калина чи Зоря, місто Львів", {"city": "Львів"}, []),
+    ("підприємство називається Калина, місто Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("місто зветься Львів, називається Калина", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("The company is called Калина, the city is Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("місто Львів Кафе «Ранок»", {}, []),
+    ("Черкасах, «Калина»", {"enterprise": "Калина"}, ["city"]),
+    ("«Пекарі», «Калина»", {"city": "Пекарі", "enterprise": "Калина"}, []),
+    ("місто «Пекарі», ПП «Калина»", {"city": "Пекарі", "enterprise": "Калина"}, []),
 ])
 def test_basic_info_is_saved_right_or_explained(text, clean, wrong):
     """Значення не зсуваються в чуже поле, а частина назви не губиться мовчки."""
@@ -120,9 +148,42 @@ def test_basic_info_is_saved_right_or_explained(text, clean, wrong):
     ("зміни строк оплати на 1", {"money_transfer_deadline": "1 дня"}, []),
     ("зміни строк оплати на 2 тижні", {}, ["money_transfer_deadline"]),
     ("зміни строк оплати на 10 робочих днів", {"money_transfer_deadline": "10 робочих днів"}, []),
+    ("зміни назву на «Зоря» ТОВ", {}, ["enterprise"]),
+    ("назва Зоря ТОВ", {}, ["enterprise"]),
+    ("зміни місто на Нью-Йорк", {"city": "Нью-Йорк"}, []),
+    ("зміни місто на Тарту", {"city": "Тарту"}, []),
+    ("зміни місто на «Турку»", {"city": "Турку"}, []),
+    ("зміни місто на Одесі", {}, ["city"]),
+    ("місто повинно бути Одеса", {"city": "Одеса"}, []),
+    ("місто мало бути Одеса", {"city": "Одеса"}, []),
+    ("місто краще Одеса", {"city": "Одеса"}, []),
+    ("місто десь Одеса", {}, ["city"]),
+    ("The city must be Одеса", {"city": "Одеса"}, []),
+    ("назва повинна бути Зоря", {"enterprise": "Зоря"}, []),
+    ("підприємство Життя краще разом", {"enterprise": "Життя краще разом"}, []),
+    ("ПІБ виконавця повинно бути Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}, []),
+    ("ПІБ виконавця мабуть Сидоренко Сидір", {}, []),
+    ("зміни місто на Львів чи Київ", {}, ["city"]),
+    ("зміни назву на Калина чи Зоря", {}, []),
+    ("зміни назву на «Все або нічого»", {"enterprise": "Все або нічого"}, []),
 ])
 def test_change_from_the_chat_is_saved_right_or_explained(text, clean, wrong):
     assert saved(demo.review(text, ALL)) == (clean, wrong)
+
+
+@pytest.mark.parametrize("field", ALL)
+def test_the_advised_wording_of_a_change_is_understood(field):
+    for lang in ("uk", "en"):
+        advice = f"{demo.get_title(field)[lang]} {demo.EXAMPLES[field]}"
+        assert advice in demo.review(f"{demo.get_title(field)[lang]}: не знаю", ALL)["message"][lang]
+        assert list(saved(demo.review(advice, ALL))[0]) == [field], advice
+
+
+def test_city_in_quotes_goes_to_the_empty_field():
+    """Після «візьміть її в лапки» людина пише лише «Пекарі», а назва підприємства вже записана."""
+    fields = GROUPS["basic_info"]["fields"]
+    assert demo.collect("«Пекарі»", fields, ["enterprise", "date"])["fields"] == {"city": "«Пекарі»"}
+    assert demo.collect("ПП «Зоря»", fields, ["enterprise", "date"])["fields"] == {"enterprise": "Зоря"}
 
 
 def test_company_name_in_another_case_is_asked_in_quotes():
@@ -184,6 +245,8 @@ CUSTOMER, PERFORMER = "Іваненка Івана Івановича", "Пет�
     f"ПІБ замовника {CUSTOMER}\nПІБ виконавця {PERFORMER}",
     f"директор {CUSTOMER}, виконавець {PERFORMER}",
     f"Замовник: в особі директора {CUSTOMER}; виконавець: {PERFORMER}",
+    f"в особі директора {CUSTOMER}, {PERFORMER}",
+    f"В особі директора {CUSTOMER} та {PERFORMER}",
 ])
 def test_parties_are_not_mixed_up(text):
     assert collect("names", text) == {"full_name_customer": CUSTOMER, "full_name_performer": PERFORMER}
