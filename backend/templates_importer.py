@@ -12,7 +12,7 @@ logger = logging.getLogger("uvicorn")
 
 # Тут ви прописуєте, як називати кожен файл для користувача
 TEMPLATE_NAMES = {
-    "nadannya_poslug": {"uk": "Договір надання юридичних послуг", "en": "Contract for legal services"},
+    "nadannya_poslug": {"uk": "Договір про надання юридичних послуг", "en": "Contract for legal services"},
     # Додавайте нові файли сюди
 }
 

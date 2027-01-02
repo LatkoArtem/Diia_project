@@ -16,7 +16,7 @@ FIELD_METADATA = {
     },
     "enterprise": {
         "title": {"uk": "Назва підприємства", "en": "Company name"},
-        "hint": {"uk": "Без форми власності й лапок", "en": "Without the legal form or quotation marks"},
+        "hint": {"uk": "Лише приватне підприємство, назва без лапок", "en": "A private enterprise, the name without quotation marks"},
         "description": "Назва приватного підприємства замовника, без форми власності й лапок",
         "purpose": "У шаблоні вже надруковано: Приватне підприємство «...»",
         "example": "Вигадана Ромашка"
@@ -30,7 +30,7 @@ FIELD_METADATA = {
     },
     "full_name_customer": {
         "title": {"uk": "ПІБ директора замовника", "en": "Customer's director"},
-        "hint": {"uk": "У родовому відмінку: Іваненка Івана Івановича", "en": "In the genitive case: Іваненка Івана Івановича"},
+        "hint": {"uk": "Після слів «в особі директора»: Іваненка Івана Івановича", "en": "In the genitive case: Іваненка Івана Івановича"},
         "description": "ПІБ директора замовника (в родовому відмінку)",
         "purpose": "Хто отримує послуги",
         "example": "Іваненка Івана Івановича"
@@ -58,7 +58,7 @@ FIELD_METADATA = {
     },
     "customer_edrpou": {
         "title": {"uk": "ЄДРПОУ замовника", "en": "Customer's company code"},
-        "hint": {"uk": "8 цифр, для ФОП 10", "en": "8 digits, or 10 for a sole trader"},
+        "hint": {"uk": "8 цифр", "en": "8 digits"},
         "description": "Код ЄДРПОУ замовника (8 цифр)",
         "purpose": "Унікальний ідентифікатор організації в державному реєстрі",
         "example": "12345678"
@@ -99,17 +99,17 @@ FIELD_METADATA = {
         "example": "02000, м. Київ, вул. Шевченка, 10"
     },
     "date_act_signed": {
-        "title": {"uk": "День підписання акту", "en": "Day the act is signed"},
+        "title": {"uk": "День підписання акта", "en": "Day the act is signed"},
         "hint": {"uk": "Число місяця від 1 до 31", "en": "Day of the month, from 1 to 31"},
-        "description": "Число місяця для підписання акту (1-31)",
-        "purpose": "Щомісячний дедлайн для підписання акту виконаних робіт",
+        "description": "Число місяця для підписання акта (1-31)",
+        "purpose": "Щомісячний дедлайн для підписання акта виконаних робіт",
         "example": "15 (тобто до 15-го числа кожного місяця)"
     },
     "money_transfer_deadline": {
-        "title": {"uk": "Днів на оплату", "en": "Days to pay"},
-        "hint": {"uk": "Лише число", "en": "A number only"},
+        "title": {"uk": "Строк оплати", "en": "Payment term"},
+        "hint": {"uk": "Кількість днів, наприклад 5", "en": "The number of days, for example 5"},
         "description": "Кількість днів на оплату",
-        "purpose": "Термін, протягом якого замовник повинен оплатити послуги після підписання акту",
+        "purpose": "Термін, протягом якого замовник повинен оплатити послуги після підписання акта",
         "example": "5 (днів)"
     },
     "contract_validity_period": {

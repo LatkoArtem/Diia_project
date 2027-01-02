@@ -8,7 +8,12 @@ MONTHS = ("січ", "лют", "бер", "кві", "тра", "чер", "лип", 
 MONTHS_UK = ("січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня")
 MONTHS_EN = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 UKRAINIAN = "А-ЩЬЮЯҐЄІЇа-щьюяґєії"
-GENITIVE = {"рік": "року", "роки": "років", "місяць": "місяця", "місяці": "місяців", "один": "одного", "два": "двох", "три": "трьох"}
+GENITIVE = {"рік": "року", "роки": "років", "місяць": "місяця", "місяці": "місяців", "день": "дня", "дні": "днів", "тиждень": "тижня", "тижні": "тижнів",
+            "один": "одного", "два": "двох", "три": "трьох"}
+
+# Форми власності, для яких цей шаблон не підходить: у ньому надруковано «Приватне підприємство»
+OTHER_FORM = (r"ТОВ|ТзОВ|ТДВ|АТ|ПАТ|ПрАТ|ВАТ|ЗАТ|ФОП|СПД|ДП|КП|ГО|ОСББ|ФГ|СФГ|LLC|Ltd|Inc|JSC|товариств\w*(?:\s+з\s+\w+\s+\w+)?|акціонерн\w+\s+товариств\w*"
+              r"|(?:державн|комунальн|спільн|дочірн)\w+\s+підприємств\w*|фізичн\w+\s+особ\w*(?:\s*[-–—]\s*підприєм\w+)?|фермерськ\w+\s+господарств\w*|кооператив\w*")
 
 def ukrainian_date(text: str) -> str:
     """Дати, яких договір українською не знає: 2027-01-20 -> 20.01.2027, January 20, 2027 -> 20 січня 2027 року"""
@@ -50,26 +55,57 @@ def validate_pib_soft(v: str) -> str:
     # Авто-виправлення: кожне слово з великої літери. str.title() тут не підходить: "дем'яненко" стане "Дем'Яненко"
     return re.sub(r'(^|[\s-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
 
+def validate_genitive(v: str) -> str:
+    """
+    У договорі перед цим іменем надруковано «в особі директора». Закінчення видають називний відмінок:
+    «Іваненко», «Петрович» без зміни лишаються тільки в жінки, а тоді її ім'я закінчується на -и чи -і.
+    """
+    words = [w for w in v.split() if not w.endswith(".")]
+    same = [w for w in words if re.search(r"(?:[бвгґджзйклмнпрстфхцчшщь]|[клр]о)$", w)]
+    if re.search(r"[ії]вна\b", v) or len(same) > 1 or same and any(w[-1] not in "иії" for w in words if w not in same):
+        raise ValueError("Потрібен родовий відмінок, як у фразі «в особі директора Іваненка Івана Івановича».",
+                         "The name needs the genitive case, as in «в особі директора Іваненка Івана Івановича».")
+    return v
+
+def validate_nominative(v: str) -> str:
+    if re.search(r"(?:[оеє]вича|лліча|енка|[ії]вни)\b", v):
+        raise ValueError("Потрібен називний відмінок, наприклад Петренко Петро Петрович.",
+                         "The name needs the nominative case, for example Петренко Петро Петрович.")
+    return v
+
 def validate_city_soft(v: str) -> str:
     """
     М'яка перевірка міста:
     - Автоматично робить першу літеру великою.
+    - Повертає знахідний відмінок до називного: «зміни місто на Білу Церкву» -> «Біла Церква».
+    - Про інші відмінки просить написати назву ще раз.
     """
-    v = v.strip(' «»„“”"')
+    v = re.sub(r"^(?:м[.\s]|місто\s)\s*", "", v.strip(' «»„“”"'), flags=re.I)  # «м.» уже надруковано в шаблоні
     if not v:
         raise ValueError("Вкажіть назву міста.", "Enter the name of the city.")
     if not re.fullmatch(rf"[{UKRAINIAN}][{UKRAINIAN}'’ʼ. -]+", v):
         raise ValueError("Напишіть місто українськими літерами, наприклад Львів.", "Write the city in Ukrainian letters, for example Львів.")
 
-    # Авто-виправлення: Перша літера велика, решта як є (щоб не псувати 'смт. Київ')
-    if len(v) > 0:
-        v = v[0].upper() + v[1:]
+    if re.match(r"(?:[ву]|на|до|зі?|із|смт|с|село|селище)(?![\w'’ʼ-])", v, re.I) or re.search(r"[оеє]ві$|^[^\s-]+[сцз]ьку$", v, re.I):
+        raise ValueError("Напишіть лише назву міста в називному відмінку: Одеса, а не «в Одесі».",
+                         "Write only the name of the city, in the nominative case: Одеса, not «в Одесі».")
 
-    return v
+    # Українські міста в називному відмінку на -у та -ю не закінчуються, а ці закордонні не відмінюються
+    if not re.search(r"^(?:баку|порту|катманду)$|-на-", v, re.I):
+        v = re.sub(r"(?<=\w)[уюУЮ](?![\w'’ʼ])", lambda m: "аяАЯ"["уюУЮ".index(m[0])], v)
+    return v[0].upper() + v[1:]
 
 def validate_enterprise(v: str) -> str:
     # Лапки вже є в шаблоні: Приватне підприємство «{{enterprise}}»
-    v = v.strip(' «»„“”"\'')
+    v = re.sub(r"^(?:ПП(?!\w)|приватне\s+підприємство)\s*", "", v.strip(), flags=re.I)
+    if re.match(rf"\W*(?:{OTHER_FORM})(?!\w)", v, re.I) or re.search(rf"(?<!\w)(?:{OTHER_FORM})\W*$", v, re.I):
+        raise ValueError("Цей шаблон лише для приватного підприємства (ПП). Для ТОВ, АТ чи ФОП потрібен інший договір.",
+                         "This template is only for a private enterprise (ПП). A ТОВ, АТ or ФОП needs another contract.")
+    # Зовнішні лапки знімаємо лише парою: у назві «Торговий дім "Ромашка"» остання лапка своя
+    while m := re.fullmatch(r"«([^«»]*(?:«[^«»]*»[^«»]*)*)»|[„“”\"']([^„“”\"]*)[”“\"']", v):
+        v = (m[1] or m[2] or "").strip()
+    if len(re.findall(r"[«»„“”\"]", v)) == 1:
+        v = v.strip(' «»„“”"')
     if len(v) < 2 or not re.search(r"[^\W\d_]", v):
         raise ValueError("Вкажіть назву підприємства.", "Enter the name of the company.")
     return v
@@ -121,8 +157,10 @@ def validate_iban_simple(v: str) -> str:
     if not v.startswith("UA"):
          raise ValueError('IBAN має починатися з UA.', "The IBAN must start with UA.")
 
+    if not re.fullmatch(r"UA\d*", v):
+        raise ValueError('Після UA мають бути лише цифри.', "Only digits may follow UA.")
     if len(v) != 29:
-        raise ValueError(f'IBAN має містити 29 символів. Ви ввели: {len(v)}.', f'The IBAN must have 29 characters. You entered {len(v)}.')
+        raise ValueError(f'Потрібно UA і 27 цифр, а у вас їх {len(v) - 2}.', f'The IBAN needs UA and 27 digits, and you entered {len(v) - 2}.')
 
     return v
 
@@ -137,7 +175,7 @@ def validate_ua_phone(v: str | int) -> str:
         return '+38' + digits
     elif len(digits) == 12 and digits.startswith('380'): # 380991234567
         return '+' + digits
-    elif len(digits) == 9: # 991234567 (без нуля - рідко, але буває)
+    elif re.fullmatch(r"[3-9]\d{8}", digits): # 991234567 (без нуля - рідко, але буває). Якщо нуль є, бракує іншої цифри
         return '+380' + digits
 
     # Якщо після всіх маніпуляцій формат не +380...
@@ -148,19 +186,41 @@ def validate_ua_phone(v: str | int) -> str:
     if not re.match(r'^\+380\d{9}$', full_format):
          # Не кидаємо помилку, якщо це схоже на правду, просто повертаємо як є,
          # або кидаємо м'яку помилку
+         if digits.startswith('380'):
+             raise ValueError(f'Після +380 має бути 9 цифр, а у вас їх {len(digits) - 3}.', f'9 digits must follow +380, and you entered {len(digits) - 3}.')
+         if digits.startswith(('0', '80')):  # український номер, у якому бракує цифри або є зайва
+             raise ValueError(f'Номер телефону має містити 10 цифр, наприклад 0991234567. Ви ввели: {len(digits)}.', f'A phone number has 10 digits, for example 0991234567. You entered {len(digits)}.')
          if len(digits) < 10:
              raise ValueError('Номер телефону занадто короткий.', "The phone number is too short.")
-         if digits.startswith(('0', '80', '380')):  # український номер, у якому бракує цифри або є зайва
-             raise ValueError(f'Номер телефону має містити 10 цифр, наприклад 0991234567. Ви ввели: {len(digits)}.', f'A phone number has 10 digits, for example 0991234567. You entered {len(digits)}.')
 
     return full_format
 
+def one_number(v) -> int:
+    """"до 5 числа" -> 5, "10 днів" -> 10. З «5-7» вибирати за людину не можна."""
+    numbers = re.findall(r'\d+', str(v))
+    if len(numbers) != 1 or int(numbers[0]) == 0:
+        raise ValueError('Вкажіть одне число.', "Enter one number.")
+    return int(numbers[0])
+
+def validate_days(v: str) -> str:
+    """Після слова «протягом»: «5» -> «5 днів», «1» -> «1 дня», «21 робочий день» -> «21 робочого дня»."""
+    days = one_number(v)
+    if days > 365:
+        raise ValueError('Днів на оплату має бути не більше ніж 365.', "The number of days to pay must be 365 or less.")
+    if re.search(r"тиж|міся|рок|рік|годин", v, re.I):
+        raise ValueError('Вкажіть строк у днях, наприклад 5.', "Enter the number of days, for example 5.")
+    one = days % 10 == 1 and days % 100 != 11
+    kind = re.search(r"банківськ|робоч|календарн", v, re.I)
+    return f"{days} {kind[0].lower() + ('ого' if one else 'их') + ' ' if kind else ''}{'дня' if one else 'днів'}"
+
 # --- 2. ТИПИ ДАНИХ (ANNOTATED) ---
 
-SoftPIB = Annotated[str, AfterValidator(validate_pib_soft)]
+DirectorName = Annotated[str, AfterValidator(validate_pib_soft), AfterValidator(validate_genitive)]
+PerformerName = Annotated[str, AfterValidator(validate_pib_soft), AfterValidator(validate_nominative)]
 SoftCity = Annotated[str, AfterValidator(validate_city_soft)]
 EnterpriseName = Annotated[str, AfterValidator(validate_enterprise)]
 ContractDate = Annotated[str, AfterValidator(validate_date)]
+DaysToPay = Annotated[str, AfterValidator(validate_days)]
 ContractPeriod = Annotated[str, AfterValidator(validate_period)]
 SimpleAddress = Annotated[str, AfterValidator(validate_address_simple)]
 UaPhoneType = Annotated[str, AfterValidator(validate_ua_phone)]
@@ -179,8 +239,8 @@ class NadannyaPoslugSchema(BaseModel):
     date: ContractDate = Field(description="Дата укладення")
 
     # Учасники
-    full_name_customer: SoftPIB = Field(description="ПІБ Замовника")
-    full_name_performer: SoftPIB = Field(description="ПІБ Виконавця")
+    full_name_customer: DirectorName = Field(description="ПІБ Замовника")
+    full_name_performer: PerformerName = Field(description="ПІБ Виконавця")
 
     # Контакти
     customer_phone_number: UaPhoneType
@@ -197,18 +257,14 @@ class NadannyaPoslugSchema(BaseModel):
     performer_postal_address_and_zip_code: SimpleAddress = Field(description="Адреса Виконавця")
 
     # Умови договору
-    date_act_signed: int = Field(description="День підписання акту")
-    money_transfer_deadline: int = Field(description="Днів на оплату")
+    date_act_signed: int = Field(description="День підписання акта")
+    money_transfer_deadline: DaysToPay = Field(description="Днів на оплату")
     contract_validity_period: ContractPeriod = Field(description="Строк дії договору")
 
-    @field_validator('date_act_signed', 'money_transfer_deadline', mode='before')
+    @field_validator('date_act_signed', mode='before')
     @classmethod
     def parse_int_flexible(cls, v):
-        """"до 5 числа" -> 5, "10 днів" -> 10"""
-        digits = re.search(r'\d+', str(v))
-        if not digits or int(digits[0]) == 0:
-            raise ValueError('Вкажіть число.', "Enter a number.")
-        return int(digits[0])
+        return one_number(v)
 
     @field_validator('date_act_signed')
     @classmethod
@@ -217,11 +273,11 @@ class NadannyaPoslugSchema(BaseModel):
             raise ValueError('Число місяця має бути від 1 до 31.', "The day of the month must be from 1 to 31.")
         return v
 
-    @field_validator('money_transfer_deadline')
+    @field_validator('customer_edrpou')
     @classmethod
-    def check_days_to_pay(cls, v):
-        if v > 365:
-            raise ValueError('Днів на оплату має бути не більше ніж 365.', "The number of days to pay must be 365 or less.")
+    def check_company_code(cls, v):
+        if len(v) != 8:  # 10 цифр має код людини, а замовник тут завжди підприємство
+            raise ValueError('Код підприємства має 8 цифр.', "The code of a company has 8 digits.")
         return v
 
 # --- 4. РЕЄСТР ШАБЛОНІВ ---

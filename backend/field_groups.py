@@ -9,8 +9,8 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "basic_info",
             "title": {"uk": "Місто, підприємство, дата", "en": "City, company, date"},
             "prompt": {
-                "uk": "Спочатку кілька базових речей: у якому місті укладається договір, яка назва приватного підприємства замовника і дата укладення?",
-                "en": "Let's start with the basics: the city where the contract is signed, the name of the customer's company, and the date. The contract is in Ukrainian, so write names and addresses in Ukrainian letters.",
+                "uk": "Почнімо з основного. Яке місто й яку дату поставити в договорі? І як називається приватне підприємство замовника?",
+                "en": "Let’s start with the basics. Which city and date should the contract have, and what is the name of the customer’s private enterprise? The contract is in Ukrainian, so write names and addresses in Ukrainian letters.",
             },
             "fields": ["city", "enterprise", "date"],
             "example": ["Львів", "«Вигадана Ромашка»", "15.01.2027"]
@@ -19,8 +19,8 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "names",
             "title": {"uk": "Імена сторін", "en": "Names of both sides"},
             "prompt": {
-                "uk": "Тепер повні імена: ПІБ директора замовника в родовому відмінку (кого?) та ПІБ виконавця в називному (хто?).",
-                "en": "Now the full names: the customer's director in the genitive case, and the contractor in the nominative.",
+                "uk": "Як звати директора замовника? Ім’я стане після слів «в особі директора…», тому потрібен родовий відмінок. А як звати виконавця? Тут відмінок називний.",
+                "en": "What is the full name of the customer’s director? It follows the words «в особі директора…», so it needs the genitive case. And the full name of the contractor? That one stays in the nominative.",
             },
             "fields": ["full_name_customer", "full_name_performer"],
             "example": ["Іваненка Івана Івановича", "Петренко Петро Петрович"]
@@ -29,8 +29,8 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "phones",
             "title": {"uk": "Телефони", "en": "Phone numbers"},
             "prompt": {
-                "uk": "Тепер телефони: номер телефону замовника і номер телефону виконавця.",
-                "en": "Next, the phone numbers of the customer and the contractor.",
+                "uk": "За якими телефонами зв’язатися зі сторонами? Спершу номер замовника, потім виконавця.",
+                "en": "What are the phone numbers? First the customer’s, then the contractor’s.",
             },
             "fields": ["customer_phone_number", "performer_phone_number"],
             "example": ["+380 00 000 00 01", "+380 00 000 00 02"]
@@ -39,8 +39,8 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "company_ids",
             "title": {"uk": "Коди ЄДРПОУ", "en": "Company codes"},
             "prompt": {
-                "uk": "Далі коди ЄДРПОУ замовника та виконавця.",
-                "en": "Now the company codes (ЄДРПОУ) of the customer and the contractor.",
+                "uk": "Тепер коди ЄДРПОУ: спершу замовника, потім виконавця. Якщо виконавець ФОП, напишіть його ІПН.",
+                "en": "Now the company codes (ЄДРПОУ): first the customer’s, then the contractor’s. A sole trader has a tax number of 10 digits instead.",
             },
             "fields": ["customer_edrpou", "performer_edrpou"],
             "example": ["00000001", "00000002"]
@@ -49,18 +49,18 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "banking",
             "title": {"uk": "Рахунки IBAN", "en": "IBANs"},
             "prompt": {
-                "uk": "Тепер банківські реквізити: IBAN замовника та IBAN виконавця.",
-                "en": "Now the bank details: the IBAN of the customer and the IBAN of the contractor.",
+                "uk": "Далі рахунки: IBAN замовника, за ним IBAN виконавця.",
+                "en": "Next, the bank accounts: the customer’s IBAN, then the contractor’s.",
             },
             "fields": ["customer_iban", "performer_iban"],
-            "example": ["UA000000000000000000000000001", "UA000000000000000000000000002"]
+            "example": ["UA00 0000 0000 0000 0000 0000 0000 1", "UA00 0000 0000 0000 0000 0000 0000 2"]
         },
         {
             "id": "addresses",
             "title": {"uk": "Поштові адреси", "en": "Postal addresses"},
             "prompt": {
-                "uk": "Майже все. Поштові адреси замовника та виконавця.",
-                "en": "Almost done. The postal addresses of the customer and the contractor.",
+                "uk": "Майже все. Яка поштова адреса в замовника і яка у виконавця? Індекс теж потрібен.",
+                "en": "Almost done. What are the postal addresses of the customer and the contractor? Include the postal code.",
             },
             "fields": ["customer_postal_address_and_zip_code", "performer_postal_address_and_zip_code"],
             "example": ["00001, м. Львів, вул. Вигадана, 1", "00002, м. Львів, вул. Вигадана, 2"]
@@ -69,8 +69,8 @@ FIELD_GROUPS: Dict[str, List[Dict]] = {
             "id": "terms",
             "title": {"uk": "Строки й оплата", "en": "Payment and period"},
             "prompt": {
-                "uk": "І останнє, умови договору: до якого числа місяця підписується акт, скільки днів на перерахування грошей, та на який строк укладається договір?",
-                "en": "Last, the terms: the day of the month when the act is signed, the number of days to pay, and how long the contract lasts.",
+                "uk": "І останнє, умови. До якого числа місяця підписувати акт? Скільки днів дати на оплату? І на який строк укладаєте договір?",
+                "en": "Last, the terms. By which day of the month is the act signed? How many days are there to pay? And how long does the contract last?",
             },
             "fields": ["date_act_signed", "money_transfer_deadline", "contract_validity_period"],
             "example": ["до 10 числа", "5 днів", "1 рік"]

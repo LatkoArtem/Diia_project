@@ -7,7 +7,7 @@ import re
 
 from field_groups import FIELD_GROUPS
 from field_metadata import FIELD_METADATA, get_title
-from validation import MONTHS, genitive, ukrainian_date
+from validation import MONTHS, OTHER_FORM, genitive, ukrainian_date
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
 DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?)"
@@ -15,6 +15,7 @@ DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яії
 UNIT = r"(?:(?<!\d)(?<!\d[.,])\d{1,3}(?:[.,]\d)?|\b(?:один|одного|два|двох|три|трьох))\s*(?:рок\w*|рік|місяц\w*)"
 PERIOD = rf"{UNIT}(?:\s+(?:(?:та|і|й)\s+)?{UNIT})?"
 NUMBER = r"(?<!\d)\d+"
+KIND = r"(?:\s+(?:банківськ|робоч|календарн|тиж|місяц)\w*)?"  # «5 банківських днів» не те саме, що 5 днів, а «2 тижні» пояснить validation.py
 DAYS = r"\s*(?:[^\W\d]+\s+)?(?:дн|ден)\w*"
 PARTY = r"\b(?:замовни|виконав)\w*"
 INDEX = r"(?<!\d)\d{5}(?!\d)"
@@ -49,6 +50,10 @@ PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можн�
 # «місто на Одеса», «місто з Києва на Одеса» — це вже виправлення, а не назва
 VALUE = rf"(?!(?-i:на|з|із|зі)\s)(?P<words>(?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
 
+# Назва з лапками всередині: «Торговий дім "Ромашка"». Без підпису вона має починатися з великої літери на початку відповіді чи після коми
+QUOTED = r"(?:«(?:[^«»]|«[^«»]*»)+»|[„“\"][^”“\"]+[”“\"])"
+BEFORE_QUOTES = rf"(?P<before>(?=(?-i:[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)\s*{QUOTED}"
+
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
 KEYWORDS = [
     (r"єдрпоу|іпн|\bкод[ауи]?\b", "edrpou"),
@@ -66,7 +71,8 @@ KEYWORDS = [
 ]
 WORDS = {"city", "enterprise", "full_name"}  # відповідь словами, решта полів містить цифри
 ENDING = r"(?:[аеиіоуюя]|і[їюя]|ів|ом|ою|ок|ку|ки|ання)?"  # «телефон», «телефону», але не «Телефонна»
-CONFIRM = r"генеруй|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
+IS = r"(?:має\s+бути|буде|це|is|will\s+be|should\s+be)"  # «місто має бути Одеса»: ці слова не частина назви
+CONFIRM = r"генеруй|\bзавантаж\w*|\bскача\w*|\bфайл\b|\bок\b|\bok\b|\bтак\b|вірно|правильно|підтверджую|згоден|згодна"
 CHANGE = r"\b(?:(?:змін|замін|виправ|онов|постав)\w*|change|set|update|replace)\b"
 TO = r"(?<!\S)(?:на|to)(?!\S)"
 REFUSE = r"\bне\b|\bні\b|змін|замін|виправ|помил"
@@ -75,10 +81,10 @@ HINTS = r"\s*\((?:в\s\w+\sвідмінку|8 цифр|1-31)\)|,\s*де укла
 SMALLTALK = r"\W*(?:так|ні|ок|ok|добре|гаразд|далі|стоп|дякую|привіт|вітаю|добр(?:ий|ого)\s+\w+)\W*"
 UNKNOWN = r"\bне\s+(?:знаю|пам)"
 FILLER = r"^(?:(?:піб|директор\w*|поштова|адрес[аиу]|індекс|назва|підприємство|місто|дата|це|та|і|й|а)(?!\w)|[\s:—–.-])+"
+GREETING = r"(?:hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|afternoon|evening|day))"
 # Відповідь англійською: службові слова зводимо до українських, далі працюють ті самі правила. Порядок важливий.
 ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
-    (r"please\s+|(?:can|could)\s+you\s+|i\s+want\s+to\s+", ""),
-    (r"hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|afternoon|evening|day)", "привіт"),
+    (r"please\s+|будь\s+ласка|(?:can|could)\s+you\s+|i\s+want\s+to\s+", ""),
     (r"yes|okay|all\s+good", "так"), (r"generate|download", "генеруй"), (r"no|not|don['’]t", "не"),
     (r"i\s+don['’]t\s+know", "не знаю"),
     (r"(?:change|set|update|replace)(?:\s+the)?", "зміни"),
@@ -96,16 +102,17 @@ TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[
 
 
 def _translate(text):
-    """Назви в лапках не чіпаємо: «Good Company» лишається собою."""
+    """Назви в лапках не чіпаємо: «Good Company» лишається собою. Привітання серед значень теж: місто «Hello» має пояснити validation.py."""
+    text = re.sub(rf"^\s*{GREETING}\s*[!.]\s*", "", text, flags=re.I)
     parts = re.split(r"([«„“\"].+?[»”“\"])", ukrainian_date(text))
-    for pattern, uk in ENGLISH:
+    for pattern, uk in [*ENGLISH, (re.compile(rf"(?<=[а-яіїєґ])\s+{IS}\s", re.I), ": ")]:
         parts[::2] = [pattern.sub(uk, part) for part in parts[::2]]
-    return re.sub(r"(?<=[а-яіїєґ])\s+(?:is|will\s+be)\s", ": ", "".join(parts))
+    return "".join(parts)
 
 
 def _like_a_name(value):
-    """Іменник із великої літери або ім'я з по батькові. Решта слів без підпису схожа на звичайну фразу."""
-    return all(w[0].isupper() for w in re.findall(r"[^\W\d_][\w'’ʼ.-]*", value)) or re.search(r"(?:вич|вича|вн[аи])$", value, re.I)
+    """Іменник із великої літери або ім'я з по батькові. Решта слів без підпису схожа на звичайну фразу. «У Львові» виправить validation.py."""
+    return all(w[0].isupper() for w in re.findall(r"[^\W\d_][\w'’ʼ.-]*", re.sub(r"^[ву]\s+", "", value))) or re.search(r"(?:вич|вича|вн[аи])$", value, re.I)
 
 
 def _clean(text):
@@ -175,14 +182,16 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     """
     if len(fields) == 1 and fields[0] not in FIELD_METADATA:
         return {fields[0]: text.strip()}  # поле власного шаблону: одне запитання, одна відповідь
-    if re.search(UNKNOWN, text, re.I):
+    collecting, filled = filled is not None, filled or ()
+    if re.search(UNKNOWN, text, re.I) or collecting and re.fullmatch(rf"\W*{GREETING}\W*", text, re.I):
         return {}
     text = re.sub(HINTS, "", _translate(text), flags=re.I)
-    collecting, filled = filled is not None, filled or ()
     for _, kind in KEYWORDS:
         if fields and all(kind in f and _party(f) for f in fields):
             if collecting and _other_field(text, fields):
                 return {}
+            if kind == "full_name" and re.search(r"\bвиконав", text, re.I):  # «директор …, виконавець …»: директор лише в замовника
+                text = re.sub(r"(?:\bзамовни\w*[\s:,—–-]*)?(?:\bв\s+особі\s+)?\bдиректор\w*(?:\s+замовни\w*)?", "замовника ", text, flags=re.I)
             values = _extract_parties(kind, text, fields, filled)
             surely = not collecting or kind != "full_name" or len(values) > 1 or all(map(_like_a_name, values.values()))
             return values if surely else {}
@@ -205,7 +214,15 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     rest = re.sub(rf"{DATE}|(?<!\d)\d{{4,}}\s*р(?:ок\w*|\.)", ";", rest, flags=re.I)  # зайва дата не є ні числом, ні строком
 
     company = rf"(?:(?:{LABELS['enterprise']}){AFTER_LABEL})"
-    take("enterprise", rf"{company}*+(?:[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w))")
+    take("enterprise", rf"([«„“\"]?(?<!\w)(?:{OTHER_FORM})(?!\w)\s*(?=[^\s,;])(?:{QUOTED}|[^,;\n«„“\"])+)")  # чому ТОВ не підходить, пояснює validation.py
+    take("enterprise", rf"{company}({BEFORE_QUOTES})")
+    if m := re.search(rf"(?:^|(?<=[,;!\n]))\s*{BEFORE_QUOTES}", rest, re.I):
+        # «Львів "Ромашка"» це місто й назва, якщо міста ще немає ні тут, ні в попередніх відповідях
+        others = re.split(r"[,;!\n]", rest[:m.start()] + ";" + rest[m.end():])
+        if (re.search(r"\s(?-i:[а-яіїєґ])", m["before"]) or not {"city"} - {*found, *filled} or re.search(LABELS["city"], rest, re.I)
+                or any(_like_a_name(w) for w in map(_clean, others) if re.search(r"[^\W\d]", w))):
+            take("enterprise", re.escape(m[0].strip()))
+    take("enterprise", rf"(?:{company}|\b(?:компані|фірм)\w*\s*)*+(?:«((?:[^«»]|«[^«»]*»)+)»|[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w))")
     if collecting:  # «м. Львів» з адреси сторони ще не місто укладення
         rest = re.sub(r"\bадрес\w*\s[^;\n]*", "адреса;", rest, flags=re.I)
     take("enterprise", rf"{company}++{VALUE}")
@@ -225,15 +242,15 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     take("date_act_signed", rf"({NUMBER})[^\d,;\n]{{0,4}}\s*числ\w*")
     gap = rf"(?:(?!{TERMS})[^\d,;\n])*"
     for field in ("money_transfer_deadline", "date_act_signed"):
-        take(field, rf"({NUMBER})(?:{DAYS})?\s+(?:на\s+)?(?:{LABELS[field]})(?!{gap}\d)")  # «5 днів на оплату»
-        take(field, rf"(?:{LABELS[field]}){gap}(\d+)")  # «оплата: 5 днів»
+        take(field, rf"({NUMBER}{KIND})(?:{DAYS})?\s+(?:на\s+)?(?:{LABELS[field]})(?!{gap}\d)")  # «5 днів на оплату»
+        take(field, rf"(?:{LABELS[field]}){gap}(\d+{KIND})")  # «оплата: 5 днів»
     take("contract_validity_period", rf"(?:{LABELS['contract_validity_period']}){gap}(\d+{DAYS})")
     if "money_transfer_deadline" in fields and "money_transfer_deadline" not in filled:
-        take("money_transfer_deadline", rf"({NUMBER}){DAYS}")
+        take("money_transfer_deadline", rf"({NUMBER}{KIND}){DAYS}")
     take("contract_validity_period", rf"{NUMBER}{DAYS}")
 
     if len(fields) == 1 or not re.search(TERMS, rest, re.I):
-        guess(["date_act_signed", "money_transfer_deadline"], re.findall(r"\d+", rest))
+        guess(["date_act_signed", "money_transfer_deadline"], re.findall(rf"\d+{KIND}", rest))
 
     if period := found.get("contract_validity_period"):
         found["contract_validity_period"] = genitive(period)
@@ -308,7 +325,7 @@ def _named_field(text, all_fields):
         return None, None
     value = _new_value(after, re.search(CHANGE, before, re.I))
     if value is None:
-        value = re.sub(r"^[\s=—–-]+", "", after).strip()
+        value = re.sub(rf"^(?:[\s=—–-]|(?<=\s){IS}\s)+", "", after).strip()
     if any(re.search(rf"(?<!\w){name}\s+на\s", value, re.I) for name in names.values()):
         value = ""  # два поля в одному реченні
     return field, value
@@ -357,6 +374,10 @@ def review(text: str, all_fields: list[str]) -> dict:
     if not value:
         return _review_help(all_fields)
     title = get_title(field)
+    if field == "enterprise" and re.search(r"(?<!\w)на\s+[^«„“\"]*[ую]\W*$", text, re.I):  # «на Калину»: відмінок назви знає лише людина
+        return {"action": "chat", "message": {
+            "uk": "Напишіть назву в лапках точно так, як вона має стояти в договорі. Наприклад: підприємство «Калина».",
+            "en": "Write the name in quotation marks exactly as it should appear in the contract. For example: company «Калина»."}}
     found = extract(value, [field])
     if not found:  # значення без назви поля на цьому етапі не впізнати, тому просимо все одним реченням
         example = FIELD_METADATA[field]["example"]

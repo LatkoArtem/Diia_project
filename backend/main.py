@@ -81,7 +81,8 @@ def describe(template: models.ContractTemplate) -> dict:
     return {
         "code": template.code,
         "name": templates_importer.TEMPLATE_NAMES.get(template.code) or {"uk": template.name, "en": template.name},
-        "field_groups": field_groups.get_field_groups(template.code, template.json_schema),
+        "field_groups": [{**group, "example": [services.keep_together(a) for a in group["example"]]} if "example" in group else group
+                         for group in field_groups.get_field_groups(template.code, template.json_schema)],
         "fields": {f: {"title": field_metadata.get_title(f), "hint": field_metadata.FIELD_METADATA.get(f, {}).get("hint")}
                    for f in get_template_fields(template)},
         "document": services.outline(Document(services.template_path(template.code))),
@@ -191,7 +192,7 @@ def submit_answer(answer_data: dict, session: models.ContractSession = Depends(l
     clean_data, errors = validation.normalize_answers(session.template.code, answers)
 
     if clean_data:  # правильні значення не губимо через помилку в сусідньому
-        session.answers = {**session.answers, **clean_data}
+        session.answers = {**session.answers, **{field: services.keep_together(value) for field, value in clean_data.items()}}
         db.commit()
 
     return {"current_answers": session.answers, "updated_fields": list(clean_data), "errors": errors}
