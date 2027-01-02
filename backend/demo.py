@@ -32,7 +32,7 @@ PARTY_PATTERNS = {
 # Підписи, з яких видно, чиє це значення: «Місто: Київ», «ПП Калина», «оплата 5 днів»
 LABELS = {
     "city": r"\bміст[оаі]\b|\bм(?=[.\s])",
-    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:називається|зветься)\b|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])",
+    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:називається|зветься)\b|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])|(?<!\w\s)\b(?:компанія|фірма)(?=\s+(?-i:[А-ЯІЇЄҐ]))",
     "date": r"\bдат[аиу]\b",
     "date_act_signed": r"\bакт\w*|\bчисл\w*",
     "money_transfer_deadline": r"\b(?:оплат|переказ|перерахув)\w*|\bдн\w*(?=\s*[:—–-])",
@@ -55,7 +55,8 @@ FORM = rf"(?<!\w)(?:{OTHER_FORM})(?!\w)"
 NAME_AND_FORM = (rf"(?:^|(?<=[,;!\n])|(?:{LABELS['enterprise']}){AFTER_LABEL}|(?=[«„“\"]))\s*(?<!\w)(?=[\w«„“\"])((?:{QUOTED}|(?!{BASIC})[^,;!\n«„“\"])+?[\s,:—–-]*"
                  rf"(?:\(\s*{FORM}\s*\)|{FORM}(?=\W*(?:[,;!\n]|$)|\s+(?:{BASIC}|(?-i:[увз]|на|до|із|зі|та|й|і)\s))))")
 # Назва без підпису має починатися з великої літери на початку відповіді чи після коми
-BEFORE_QUOTES = rf"(?P<before>(?=(?-i:[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)\s*{QUOTED}"
+BEFORE_QUOTES = rf"(?P<before>(?=(?-i:(?:[ув]\s+)?[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)\s*{QUOTED}"
+BUSINESS = r"(?:кафе|бар|ресторан|готель|магазин|крамниця|салон|ательє|студія|агенція|агентство|бюро|центр|клініка|аптека|школа|клуб|фабрика|завод|група)\b"  # «Кафе "Ранок"» це назва, а не місто Кафе
 
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
 KEYWORDS = [
@@ -89,6 +90,7 @@ FILLER = r"^(?:(?:в\s+особі|піб|директор\w*|поштова|ад
 GREETING = r"(?:hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|afternoon|evening|day))"
 # Відповідь англійською: службові слова зводимо до українських, далі працюють ті самі правила. Порядок важливий.
 ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
+    (r"(?:моя|моє|мій|наш[аеі]?|my|our)\s+(?=компані|фірм|підприємств|назв|міст|company|city)", ""),
     (r"please\s+|будь\s+ласка|(?:can|could)\s+you\s+|i\s+want\s+to\s+", ""),
     (r"yes|okay|all\s+good", "так"), (r"generate|download", "генеруй"), (r"no|not|don['’]t", "не"),
     (r"i\s+don['’]t\s+know", "не знаю"),
@@ -109,7 +111,7 @@ TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[
 
 
 def _translate(text):
-    """Назви в лапках не чіпаємо: «Good Company» лишається собою. Привітання серед значень теж: місто «Hello» має пояснити validation.py."""
+    """Назви в лапках не чіпаємо: «Good Company» лишається собою. «City: Hello» теж: чому це не місто, пояснює validation.py."""
     text = re.sub(rf"^\s*{GREETING}\s*[!.]\s*", "", text, flags=re.I)
     parts = re.split(r"([«„“\"].+?[»”“\"])", ukrainian_date(text))
     for pattern, uk in [*ENGLISH, (FIELD_IS, r"\1: ")]:
@@ -225,16 +227,21 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     company = rf"(?:(?:{LABELS['enterprise']}){AFTER_LABEL})"
     take("enterprise", NAME_AND_FORM)
     take("enterprise", rf"([«„“\"]?{FORM}\s*(?=[^\s,;])(?:{QUOTED}|[^,;\n«„“\"])+)")  # чому ТОВ не підходить, пояснює validation.py
-    # Місто теж буває в лапках: «Тарту» не відмінюється. Без підпису це місто, коли в лапках дві відповіді поспіль або назву вже записано
+    # Місто теж буває в лапках: «Тарту» не відмінюється. Без підпису це місто, коли в лапках дві відповіді поспіль або назву вже видно
     take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}({QUOTED})")
-    only_city = "enterprise" in filled and "city" not in filled and not re.search(LABELS["enterprise"], rest, re.I)
+    named = rf"{company}++(?!{PARTY})(?-i:[А-ЯІЇЄҐA-Z])"  # «підприємство Зоря, «Тарту»»
+    only_city = "city" not in filled and (re.search(named, rest, re.I) or "enterprise" in filled and not re.search(LABELS["enterprise"], rest, re.I))
     take("city", rf"(?:^|(?<=[,;!\n]))\s*({QUOTED})\s*" + (r"(?=[,;!\n]|$)" if only_city else rf"[,;\n]\s*(?={company}?{QUOTED})"))
     take("enterprise", rf"{company}({BEFORE_QUOTES})")
     if m := re.search(rf"(?:^|(?<=[,;!\n]))\s*{BEFORE_QUOTES}", rest, re.I):
         # «Львів "Ромашка"» це місто й назва, якщо міста ще немає ні тут, ні в попередніх відповідях
-        others = re.split(r"[,;!\n]", rest[:m.start()] + ";" + rest[m.end():])
-        if (re.search(r"\s(?-i:[а-яіїєґ])", m["before"]) or not {"city"} - {*found, *filled} or re.search(LABELS["city"], rest, re.I)
-                or any(_like_a_name(w) for w in map(_clean, others) if re.search(r"[^\W\d]", w))):
+        others = rest[:m.start()] + ";" + rest[m.end():]
+        if ("city" not in fields or {"city"} & {*found, *filled} or re.search(LABELS["city"], rest, re.I) or re.match(BUSINESS, m["before"], re.I)
+                or any(_like_a_name(w) for w in map(_clean, re.split(r"[,;!\n]", others)) if re.search(r"[^\W\d]", w))):
+            take("enterprise", re.escape(m[0].strip()))
+        elif re.search(r"(?<!^[увУВ])\s(?-i:[А-ЯІЇЄҐ])", m["before"]):
+            rest = others  # «Львів Торговий дім "Ромашка"»: де закінчується місто й починається назва, без коми не видно
+        elif re.search(r"\s(?-i:[а-яіїєґ])", m["before"]):
             take("enterprise", re.escape(m[0].strip()))
     take("enterprise", rf"(?:{company}|\b(?:компані|фірм)\w*\s*)*+(?:«((?:[^«»]|«[^«»]*»)+)»|[«„“\"](.+?)[»”“\"]|(?<!\w)'(.+?)'(?!\w))")
     if collecting:  # «м. Львів» з адреси сторони ще не місто укладення
@@ -242,17 +249,18 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     take("enterprise", rf"{company}++{VALUE}")
     take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}{VALUE}")
     take("enterprise", rf"{company}++{VALUE}")  # «підприємство Калина місто Київ»: межу видно лише тепер
+    take("enterprise", rf"(?:^|(?<=[,;!\n]))\s*(?P<words>(?=(?-i:[А-ЯІЇЄҐ]))(?:{BUSINESS}|[^,;!\n]*\b(?:компані|фірм)\w*)\s+(?:(?!{BASIC})[^,;!\n])+)(?=[,;!\n]|$)")  # «Кафе Ранок, Львів»
 
     # Решту розкладаємо за порядком, але не тоді, коли лишився підпис: значення при ньому не розпізнано
-    words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w]
-    greeted = any(re.fullmatch(SMALLTALK, part, re.I) for part in re.split(r"[;,\n]", rest))  # «Привіт, Калина, 15.01.2027»: чого бракує, не видно
+    words = [w for w in map(_clean, re.split(r"[;,!\n]", rest)) if w and not (collecting and re.fullmatch(GREETING, w, re.I))]
+    greeted = any(re.fullmatch(rf"{SMALLTALK}|\W*{GREETING}\W*", part, re.I) for part in re.split(r"[;,\n]", rest))  # «Привіт, Калина, 15.01.2027»: чого бракує, не видно
     unclear = any(re.search(PHRASE, w, re.I) or not re.search(r"[^\W\d]", w) for w in words) or ":" in "".join(words)
     if not unclear and not any(re.search(LABELS[f], rest, re.I) for f in ("city", "enterprise", "date") if f not in found):
         empty = [f for f in ("city", "enterprise") if f in fields and f not in found and f not in filled]
         if greeted and "date" in found and len(words) < len(empty):
             pass
         elif not collecting or all(map(_like_a_name, words)) or len(words) == len(empty) > 1 and re.match("[а-яіїєґ]", words[0]):
-            guess(["city", "enterprise"], words)
+            guess(["city", "enterprise"], sorted(words, key=lambda w: not re.match(r"(?-i:[ув])\s", w)))  # «Калина, у Львові»
 
     rest = re.sub(rf"{NUMBER}\s*[–-]\s*\d+", ";", rest)  # «5-7 днів»: котре з двох, не вгадуємо
     take("contract_validity_period", PERIOD)
@@ -269,7 +277,7 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     if len(fields) == 1 or not re.search(TERMS, rest, re.I):
         guess(["date_act_signed", "money_transfer_deadline"], re.findall(rf"\d+{KIND}", rest))
 
-    if " " in found.get("city", "") and re.search(rf"{re.escape(found['city'])}\s*(?:[«„“\"]|{FORM})", text, re.I):
+    if " " in re.sub(r"^[ув]\s+", "", found.get("city", ""), flags=re.I) and re.search(rf"{re.escape(found['city'])}\s*(?:[«„“\"]|{FORM})", text, re.I):
         del found["city"]  # «Львів Кафе «Ранок»»: де закінчується місто й починається назва, без коми не видно
         if not re.search(FORM, found.get("enterprise", ""), re.I):
             found.pop("enterprise", None)
