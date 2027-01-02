@@ -16,3 +16,26 @@ export function preview(groups, n) {
 
 /** Глибина номера пункту: «1.» 1, «1.2.» 2, «1.2.1.» 3. Без номера 0. */
 export const depth = (number) => number.split('.').filter(Boolean).length
+
+/** Текст для екрана: IBAN групами по чотири (у файл він іде без пробілів), а слово з однієї літери не лишається в кінці рядка. */
+export const pretty = (value) => String(value)
+  .replace(/\bUA\d{27}\b/g, (iban) => iban.match(/.{1,4}/g).join(' '))
+  .replace(/(?<![\p{L}\d’'])(\p{L}) /gu, '$1\u00a0')
+
+/**
+ * Порожнє поле забирає собі сусідні розділові знаки й коротке слово перед ним: { field, left: '«', right: '»' }.
+ * Тоді лапка не лишається сама в кінці рядка.
+ */
+export function glue(parts, isEmpty) {
+  const out = [...parts]
+  const take = (i, pattern) => {
+    if (typeof out[i] !== 'string') return ''
+    const [found] = pattern.exec(out[i])
+    out[i] = out[i].replace(pattern, '')
+    return found
+  }
+  parts.forEach((part, i) => {
+    if (part.field && isEmpty(part.field)) out[i] = { ...part, left: take(i - 1, /(?:(?<!\S)\S{1,2}\u00a0)?[«„“"(]*$/), right: take(i + 1, /^[»”“"),.;:]*/) }
+  })
+  return out
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { depth } from './flow'
+import { depth, glue, pretty } from './flow'
 
 const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
 const find = (box, name) => box.querySelector(`[data-field="${name}"]`)
@@ -14,12 +14,13 @@ function reveal(box, name, behavior = smooth()) {
 }
 
 /** Поле договору: значення або назва, якщо воно порожнє. Це span, а не button: довге значення має переноситися, як звичайний текст. */
-function Field({ name, t, lang, info, value, error, active, fresh, locked, editing, onOpen, onSeen }) {
+function Field({ name, left, right, t, lang, info, value, error, active, fresh, locked, editing, onOpen, onSeen }) {
   const title = info.title[lang]
-  const text = String(value ?? title)
+  const text = pretty(value ?? title)
   const state = ['field', value === undefined ? 'empty' : 'filled', (active || editing) && 'active', error && !editing && 'wrong', fresh && 'fresh', text.length < 4 && 'short'].filter(Boolean).join(' ')
   const ink = <span key={text} className="ink" onAnimationEnd={onSeen}>{text}</span>
-  if (locked) return <span className={state}>{ink}</span>
+  const withSigns = (field) => left || right ? <span className="glue">{left}{field}{right}</span> : field
+  if (locked) return withSigns(<span className={state}>{ink}</span>)
   const onKeyDown = (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
@@ -27,15 +28,17 @@ function Field({ name, t, lang, info, value, error, active, fresh, locked, editi
   }
   return (
     <>
-      <span role="button" tabIndex={0} className={state} style={{ '--letters': text.length }} data-field={name} onClick={() => onOpen(name)} onKeyDown={onKeyDown}
-        aria-label={`${title}: ${value ?? t.empty}, ${t.change}`}>{ink}</span>
+      {withSigns(
+        <span role="button" tabIndex={0} className={state} style={{ '--letters': text.length }} data-field={name} onClick={() => onOpen(name)} onKeyDown={onKeyDown}
+          aria-label={`${title}: ${value === undefined ? t.empty : text}, ${t.change}`}>{ink}</span>
+      )}
       {error && !editing && <span className="error" role="alert"> {error.message[lang]}</span>}
     </>
   )
 }
 
 /** Вікно під полем, на телефоні внизу екрана. Відкрите завжди лише одне. */
-function Editor({ name, t, lang, info, value, error, place, onSave, onClose, onCancel }) {
+function Editor({ name, t, lang, info, value, error, offline, place, onSave, onClose, onCancel }) {
   const [draft, setDraft] = useState(String(error?.value ?? value ?? ''))
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -48,13 +51,13 @@ function Editor({ name, t, lang, info, value, error, place, onSave, onClose, onC
     if (!draft.trim() || saving) return
     setSaving(true)
     setFailed(false)
-    const reply = await onSave({ [name]: draft }).catch(() => null)
+    const reply = await onSave({ [name]: draft }).catch((e) => console.error(e))
     setSaving(false)
     setFailed(!reply)
     if (reply && !reply.errors.length) onClose()
     else input.current?.focus()
   }
-  const problem = failed ? t.failed : error?.message[lang]
+  const problem = failed ? offline : error?.message[lang]
   return (
     <form ref={form} className="edit" style={{ '--x': `${place.x}px`, '--y': `${place.y}px` }} onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
       <label htmlFor="edit">{info.title[lang]}</label>
@@ -69,23 +72,33 @@ function Editor({ name, t, lang, info, value, error, place, onSave, onClose, onC
   )
 }
 
-export default function Contract({ t, lang, template, answers, errors, active, fresh, locked, visible, onSave, onSeen, onCancel, download }) {
+export default function Contract({ t, lang, template, answers, errors, active, fresh, locked, visible, offline, onSave, onSeen, onCancel, download }) {
   const [editing, setEditing] = useState(null) // { name, place }
   const scroll = useRef(null)
   const target = active[0]
   const fields = Object.keys(template.fields)
   const missing = fields.filter((f) => !(f in answers))
   const complete = !missing.length
+  const shownFromTop = useRef(false)
 
   // Аркуш показує щойно записане поле, а за мить ті, про які зараз питають. Заповнений договір показує з початку
   useEffect(() => { if (!locked) reveal(scroll.current, fresh[0]) }, [fresh, locked])
   useEffect(() => {
     if (locked) return
-    const show = () => complete ? scroll.current.scrollTo({ top: 0, behavior: smooth() }) : reveal(scroll.current, target)
+    const show = () => {
+      if (!complete) return reveal(scroll.current, target)
+      scroll.current.scrollTo({ top: 0, behavior: smooth() })
+      shownFromTop.current = scroll.current.clientHeight > 0
+    }
     const timer = setTimeout(show, missing.length < fields.length ? 1600 : 0)
     return () => clearTimeout(timer)
   }, [target, complete, locked]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли змінилося запитання
-  useEffect(() => { if (!locked) reveal(scroll.current, fresh[0] ?? target, 'auto') }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли на телефоні відкрили договір
+  useEffect(() => { // на телефоні відкрили договір: заповнений уперше показуємо з початку, далі те, що змінилося
+    if (locked) return
+    if (!complete || shownFromTop.current) return reveal(scroll.current, fresh[0] ?? target, 'auto')
+    scroll.current.scrollTop = 0
+    shownFromTop.current = scroll.current.clientHeight > 0
+  }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps -- лише коли перемкнули вкладку
 
   function open(name) {
     if (editing && editing.name !== name) onCancel(editing.name)
@@ -103,11 +116,13 @@ export default function Contract({ t, lang, template, answers, errors, active, f
   }
 
   const paragraph = (p, key) => {
-    const parts = p.parts.map((part, i) => typeof part === 'string' ? part : (
-      <Field key={i} name={part.field} t={t} lang={lang} info={template.fields[part.field]} value={answers[part.field]} error={errors[part.field]}
+    const isEmpty = (field) => answers[field] === undefined
+    const parts = glue(p.parts.map((x) => typeof x === 'string' ? pretty(x) : x), isEmpty).map((part, i) => typeof part === 'string' ? part : (
+      <Field key={i} name={part.field} left={part.left} right={part.right} t={t} lang={lang} info={template.fields[part.field]} value={answers[part.field]} error={errors[part.field]}
         active={active.includes(part.field)} fresh={fresh.includes(part.field)} locked={locked} editing={editing?.name === part.field} onOpen={open} onSeen={onSeen} />
     ))
-    const kind = `p ${p.align} ${p.bold ? 'bold' : ''}`
+    const blank = p.parts.some((part) => part.field && isEmpty(part.field)) // рядки з порожніми полями по ширині не тягнемо
+    const kind = `p ${blank && p.align === 'justify' ? 'left' : p.align} ${p.bold ? 'bold' : ''}`
     const text = p.parts.every((part) => typeof part === 'string') ? p.parts.join('') : ''
     if (text.includes('\t')) return <div key={key} className={`${kind} columns`}>{text.split(/\t+/).map((c, i) => <span key={i}>{c}</span>)}</div> // табуляції ділять рядок підписів на дві сторони
     if (!p.number || p.align === 'center') return <div key={key} className={kind}>{p.number && `${p.number} `}{parts}</div>
@@ -122,8 +137,10 @@ export default function Contract({ t, lang, template, answers, errors, active, f
     <section className="contract" aria-label={template.name[lang]}>
       {!locked && (
         <div className="bar">
-          <strong title={template.name[lang]}>{template.name[lang]}</strong>
-          <span className="tip">{t.clickHint}</span>
+          <div className="title">
+            <strong title={template.name[lang]}>{template.name[lang]}</strong>
+            <span className="tip">{t.clickHint}</span>
+          </div>
           <span className="count">{t.progress(fields.length - missing.length, fields.length)}</span>
           {download('')}
           <progress value={fields.length - missing.length} max={fields.length} aria-label={t.progressLabel} />
@@ -135,7 +152,7 @@ export default function Contract({ t, lang, template, answers, errors, active, f
         </article>
         {editing && (
           <Editor key={`${editing.name} ${answers[editing.name]}`} {...editing} t={t} lang={lang} info={template.fields[editing.name]}
-            value={answers[editing.name]} error={errors[editing.name]} onSave={onSave} onClose={close} onCancel={() => { onCancel(editing.name); close() }} />
+            value={answers[editing.name]} error={errors[editing.name]} offline={offline} onSave={onSave} onClose={close} onCancel={() => { onCancel(editing.name); close() }} />
         )}
       </div>
       {!locked && <div className="after">{complete ? download('primary') : <button onClick={openNext}>{t.left(missing.length)}</button>}</div>}

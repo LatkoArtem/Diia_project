@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { IN_BROWSER } from './api'
-import { nextGroup } from './flow'
+import { nextGroup, pretty } from './flow'
 import Icon from './Icon'
+import { lower } from './texts'
 
 /** Перелік запитань на початку розмови: видно, що мати під рукою і що вже зроблено. */
 function Plan({ t, lang, groups, answers }) {
@@ -19,20 +20,28 @@ function Plan({ t, lang, groups, answers }) {
   )
 }
 
-/** Тихий рядок-звіт: що записано в договір. Або просто текст, як після завантаження файлу. */
+/** Тихий рядок-звіт: що записано в договір або змінено. Або просто текст, як після завантаження файлу. */
 function Report({ t, lang, text }) {
-  return (
-    <div className="note">
+  if (!Array.isArray(text)) return <div className="note"><Icon name="check" /><span>{text[lang]}</span></div>
+  return ['added', 'changed', 'same'].filter((kind) => text.some((x) => x.kind === kind)).map((kind) => (
+    <div key={kind} className="note">
       <Icon name="check" />
-      <span>{Array.isArray(text) ? <>{t.added} {text.map((x, i) => <span key={i} className="item">{x.title[lang]} <b lang="uk">{x.value}</b></span>)}</> : text[lang]}</span>
+      <span>
+        {t[kind]} {text.filter((x) => x.kind === kind).map((x, i) => (
+          <span key={i} className="item">
+            {lower(x.title[lang])}{kind === 'changed' && <>, {t.was} <span lang="uk">{pretty(x.old)}</span>, {t.now}</>} <b lang="uk">{pretty(x.value)}</b>
+          </span>
+        ))}
+      </span>
     </div>
-  )
+  ))
 }
 
 export default function Chat({ t, lang, groups, answers, messages, busy, example, hint, onSend, onFillAll, after }) {
   const [text, setText] = useState('')
   const log = useRef(null)
   const input = useRef(null)
+  const waiting = !!busy && busy !== 'file' // файл готує сама кнопка, розмова стоїть на місці
   const waitsForStart = IN_BROWSER && !messages.some((m) => m.role === 'note')
 
   useEffect(() => { log.current.scrollTop = log.current.scrollHeight }, [messages, busy])
@@ -41,7 +50,7 @@ export default function Chat({ t, lang, groups, answers, messages, busy, example
     keep.observe(log.current)
     return () => keep.disconnect()
   }, [])
-  useEffect(() => { if (!busy && matchMedia('(hover: hover)').matches) input.current?.focus() }, [busy]) // на телефоні не відкриваємо клавіатуру самі
+  useEffect(() => { if (!waiting && matchMedia('(hover: hover)').matches) input.current?.focus() }, [waiting]) // на телефоні не відкриваємо клавіатуру самі
 
   async function submit(e) {
     e.preventDefault()
@@ -58,10 +67,10 @@ export default function Chat({ t, lang, groups, answers, messages, busy, example
       <div className="log" role="log" ref={log} tabIndex={0} aria-label={t.chat}>
         {groups.length <= 10 && <Plan t={t} lang={lang} groups={groups} answers={answers} />}
         {messages.map((m, i) => m.role === 'note' ? <Report key={i} t={t} lang={lang} text={m.text} />
-          : m.role === 'error' ? <div key={i} className="error"><Icon name="alert" /><p>{m.text[lang]}</p></div>
-            : <p key={i} className={m.role} lang={m.role === 'user' ? 'uk' : undefined}>{m.text[lang] ?? m.text}</p>)}
-        {busy && <div className="wait" role="status"><i /><span>{waitsForStart ? t.starting : t.saving}</span></div>}
-        {!busy && after}
+          : m.role === 'error' ? <div key={i} className="error"><Icon name="alert" /><div>{m.text[lang].split('\n').map((line) => <p key={line}>{line}</p>)}</div></div>
+            : <p key={i} className={m.role} lang={m.role === 'user' ? 'uk' : undefined}>{pretty(m.text[lang] ?? m.text)}</p>)}
+        {waiting && <div className="wait" role="status"><i /><span>{waitsForStart ? t.starting : busy === 'save' ? t.saving : t.reading}</span></div>}
+        {after}
       </div>
       <div className="answer">
         {example && (

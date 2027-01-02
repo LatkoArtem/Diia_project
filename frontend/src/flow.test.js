@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { depth, nextGroup, preview, sample } from './flow.js'
-import { REPLIES, TEXTS } from './texts.js'
+import { depth, glue, nextGroup, pretty, preview, sample } from './flow.js'
+import { lower, REPLIES, TEXTS } from './texts.js'
 
 const groups = [
   { fields: ['city', 'enterprise', 'date'], example: ['Львів', '«Ромашка»', '15.01.2027'] },
@@ -38,9 +38,51 @@ test('both languages have the same texts', () => {
   for (const lang of ['uk', 'en']) for (const [key, text] of Object.entries(TEXTS[lang])) assert.ok(text, `${lang}.${key}`)
 })
 
+const titles = {
+  city: { title: { uk: 'Місто', en: 'City' } }, date: { title: { uk: 'Дата договору', en: 'Contract date' } },
+  iban: { title: { uk: 'IBAN замовника', en: 'Customer\'s IBAN' } }, name: { title: { uk: 'Назва підприємства', en: 'Company name' } },
+}
+
 test('the report about saved fields keeps the order of the contract', () => {
-  const titles = { city: { title: { uk: 'Місто', en: 'City' } }, date: { title: { uk: 'Дата', en: 'Date' } } }
-  assert.deepEqual(REPLIES.saved(['date', 'city'], titles, { city: 'Львів', date: '15.01.2027' }).map((i) => [i.title.en, i.value]),
-    [['City', 'Львів'], ['Date', '15.01.2027']])
-  assert.equal(REPLIES.missing(['date', 'city'], titles).en, 'Still needed: City, Date.')
+  assert.deepEqual(REPLIES.saved(['date', 'city'], titles, { city: 'Львів', date: '15.01.2027' }).map((i) => [i.title.en, i.value, i.kind]),
+    [['City', 'Львів', 'added'], ['Contract date', '15.01.2027', 'added']])
+})
+
+test('the report tells a change from a new answer', () => {
+  const [city, date] = REPLIES.saved(['city', 'date'], titles, { city: 'Одеса', date: '1' }, { city: 'Львів', date: '1' })
+  assert.deepEqual([city.kind, city.old, city.value, date.kind], ['changed', 'Львів', 'Одеса', 'same'])
+})
+
+test('a missing field is named inside a normal sentence', () => {
+  assert.equal(REPLIES.missing(['date', 'name'], titles).uk, 'Ще потрібні дата договору і назва підприємства.')
+  assert.equal(REPLIES.missing(['date', 'name'], titles).en, 'I still need the contract date and the company name.')
+  assert.equal(REPLIES.missing(['iban'], titles).uk, 'Лишилося ще одне: IBAN замовника.')
+  assert.deepEqual(['ПІБ виконавця', 'Строк дії', 'sum', ''].map(lower), ['ПІБ виконавця', 'строк дії', 'sum', ''])
+})
+
+test('a wrong value keeps its own quotation marks readable', () => {
+  const error = { field: 'name', value: 'ТОВ «Калина»', message: { uk: 'ні', en: 'no' } }
+  assert.equal(REPLIES.wrong([error], titles).uk, 'Назва підприємства, «ТОВ „Калина“»: ні')
+})
+
+test('Ukrainian words agree with numbers', () => {
+  const plain = (text) => text.replaceAll('\u00a0', ' ')
+  assert.deepEqual([[7, 16], [1, 1], [3, 22], [11, 21]].map((n) => plain(TEXTS.uk.size(...n))),
+    ['7 запитань, 16 полів', '1 запитання, 1 поле', '3 запитання, 22 поля', '11 запитань, 21 поле'])
+  assert.equal(plain(TEXTS.en.size(1, 2)), '1 question, 2 fields')
+})
+
+test('an IBAN is shown in groups of four', () => {
+  assert.equal(pretty(`UA${'0'.repeat(26)}1`), 'UA00 0000 0000 0000 0000 0000 0000 1')
+  assert.equal(pretty(5), '5')
+  assert.equal(pretty('Ромашка. І на строк'), 'Ромашка. І\u00a0на строк')
+  assert.equal(pretty('UA123'), 'UA123')
+})
+
+test('an empty field keeps its quotation marks and the short word before it', () => {
+  const parts = ['Підприємство «', { field: 'name' }, '» в особі ', { field: 'director' }, ', який']
+  const shown = glue(parts, () => true)
+  assert.deepEqual(shown, ['Підприємство ', { field: 'name', left: '«', right: '»' }, ' в особі ', { field: 'director', left: '', right: ',' }, ' який'])
+  assert.deepEqual(glue(parts, () => false), parts)
+  assert.deepEqual(glue(['м.\u00a0', { field: 'city' }], () => true), ['', { field: 'city', left: 'м.\u00a0', right: '' }])
 })
