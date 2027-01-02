@@ -21,7 +21,7 @@ With an API key a language model reads the answers. Without one simple rules do 
 ## What you can do with it
 
 - Answer seven questions, for example both phone numbers in one message. A list at the start shows what you will need. The answer lights up for a moment in the contract, then the sheet scrolls to the fields of the next question.
-- See a mistake at once: a phone number without one digit, a city typed as "Hello", a date like 31 June or a director's name in the wrong grammatical case is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
+- See a mistake at once: a phone number without one digit, a city typed as "Hello", a date like 31 June or a director's name in the wrong grammatical case is not saved, and the reason appears in the chat and next to the empty field. The right values from the same message are kept, and so is a value that was already there.
 - Click any field in the contract to change it, or write a sentence like "Change the date to January 20, 2027". Ukrainian works too, and the date is written in Ukrainian either way. The chat shows what the value was and what it is now.
 - Download a DOCX that looks like an official document: A4 margins, justified text, clause numbers on a hanging indent, both sides next to each other at the end, real page numbers. Only the placeholders change, and the text around them keeps its formatting.
 - Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Change sum to 700".
@@ -119,10 +119,11 @@ What was checked and how:
 ## What it does not do yet
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
-- There is one template, a contract for legal services, and no lawyer has checked its text. The customer in it is a private enterprise (приватне підприємство), so the name of a company of another kind, like ТОВ or ФОП, is refused with an explanation.
+- There is one template, a contract for legal services, and no lawyer has checked its text. The customer in it is a private enterprise (приватне підприємство), so the name of a company of another kind, like ТОВ or ФОП, is refused with an explanation, wherever in the name the kind stands.
 - The page shows the text of the contract and the place of every field, not the exact Word layout: the page uses Source Serif 4, the file uses Times New Roman, and page breaks and footers are only in the file.
 - Demo mode understands short answers in Ukrainian and simple ones in English. It refuses greetings, commands and lone words that do not look like a name, but it knows only some phrases, so a stray capitalised word can still become an answer. The chat repeats what it saved. Read the contract before you download it.
-- Demo mode does not answer questions. It turns "на Одесу" into the city Одеса and refuses "в Одесі", but a lone "Одесі" is saved as it is, and the case of other names is not changed. The check of a person's name looks only at common endings: it notices "Іваненко Іван Іванович" where the contract needs "Іваненка Івана Івановича", but a rare name can pass or be refused.
+- Demo mode does not answer questions. It turns "на Одесу" into the city Одеса and refuses other cases, like "Одесі" or "Києва". It knows them by their endings, so a case that looks like a real name, for example "Макіївці" next to Чернівці, is saved as it is. If it refuses a right name, put the name in quotation marks.
+- The check of a person's name looks only at common endings and first names. It notices "Іваненко Іван Іванович" or "Ковальська Анна" where the contract needs "Іваненка Івана Івановича" or "Ковальської Анни", and asks for the full name instead of "Петренко П.П.". A rare name can pass or be refused, and with initials "Іванова О.П." passes, because it can be either case.
 - The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN, at whether a date exists and at whether a name is in Ukrainian letters, not at checksums or registers. The fields of your own template are not checked at all.
 - A reload of the page starts a new contract. The browser asks before that if the file is not downloaded yet.
