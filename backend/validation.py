@@ -53,7 +53,7 @@ def validate_pib_soft(v: str) -> str:
                          "Write only the name, in Ukrainian letters and without digits, for example Петренко Петро Петрович.")
 
     # Авто-виправлення: кожне слово з великої літери. str.title() тут не підходить: "дем'яненко" стане "Дем'Яненко"
-    return re.sub(r'(^|[\s-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
+    return re.sub(r'(^|[\s.-])(\w)', lambda m: m[1] + m[2].upper(), v.lower())
 
 def validate_genitive(v: str) -> str:
     """
@@ -61,7 +61,7 @@ def validate_genitive(v: str) -> str:
     «Іваненко», «Петрович» без зміни лишаються тільки в жінки, а тоді її ім'я закінчується на -и чи -і.
     """
     words = [w for w in v.split() if not w.endswith(".")]
-    same = [w for w in words if re.search(r"(?:[бвгґджзйклмнпрстфхцчшщь]|[клр]о)$", w)]
+    same = [w for w in words if re.search(r"(?:[бвгґджзйклмнпрстфцчшщь]|(?<![иі])х|[клр]о)$", w)]  # прізвище «Черних» не відмінюється
     if re.search(r"[ії]вна\b", v) or len(same) > 1 or same and any(w[-1] not in "иії" for w in words if w not in same):
         raise ValueError("Потрібен родовий відмінок, як у фразі «в особі директора Іваненка Івана Івановича».",
                          "The name needs the genitive case, as in «в особі директора Іваненка Івана Івановича».")
@@ -86,7 +86,7 @@ def validate_city_soft(v: str) -> str:
     if not re.fullmatch(rf"[{UKRAINIAN}][{UKRAINIAN}'’ʼ. -]+", v):
         raise ValueError("Напишіть місто українськими літерами, наприклад Львів.", "Write the city in Ukrainian letters, for example Львів.")
 
-    if re.match(r"(?:[ву]|на|до|зі?|із|смт|с|село|селище)(?![\w'’ʼ-])", v, re.I) or re.search(r"[оеє]ві$|^[^\s-]+[сцз]ьку$", v, re.I):
+    if re.match(r"(?:[ву]|на|до|зі?|із|смт|с|село|селище)(?![\w'’ʼ-])", v, re.I) or re.search(r"[оеє]в[іу]$|ому(?!\w)|^(?!\S*у-)\S+[сцз]ьку$", v, re.I):
         raise ValueError("Напишіть лише назву міста в називному відмінку: Одеса, а не «в Одесі».",
                          "Write only the name of the city, in the nominative case: Одеса, not «в Одесі».")
 
