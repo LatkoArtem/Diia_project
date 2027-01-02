@@ -98,9 +98,16 @@ def test_outline_shows_the_text_and_the_place_of_every_field():
     assert {part["field"] for p in paragraphs for part in p["parts"] if isinstance(part, dict)} == set(FIELDS)
     numbers = {text(p)[:20]: p["number"] for p in paragraphs}
     assert numbers["Предмет договору"] == "1." and numbers["Обов’язки Замовника:"] == "3.2."
-    assert numbers["підготовку та аналіз"] == "1.2.1." and numbers["Реквізити сторін"] == "7."
+    assert numbers["підготовку та аналіз"] == "1.2.1." and numbers["Реквізити Сторін"] == "7."
     align = {text(p)[:20]: p["align"] for p in paragraphs}
     assert (align["Предмет договору"], align["підготовку та аналіз"], align["{{date}}"], align["ЄДРПОУ: {{customer_ed"[:20]]) == ("center", "justify", "right", "left")
+
+
+def test_template_has_no_known_language_mistakes():
+    text = "\n".join(p.text for p in services.iter_paragraphs(Document(TEMPLATE)))
+    for mistake in ("акту", "документу", "одностороннім", "не винуват", "наступн", "даного Договору", "сторони керуються", "замовника"):
+        assert mistake not in text.replace("місяця, наступного за календарним", ""), mistake
+    assert "{{money_transfer_deadline}} з моменту" in text  # «день» чи «днів» залежить від числа
 
 
 def test_outline_of_a_file_without_lists(tmp_path):

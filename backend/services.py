@@ -11,6 +11,15 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "storage" / "templates"
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 
 
+def keep_together(value):
+    """Ставить нерозривні пробіли там, де рядок не має рватися: «м. Львів», «вул. Вигадана, 1», «1 року», «+380 00 000 00 01»."""
+    if not isinstance(value, str) or value.startswith("UA"):  # IBAN, навпаки, ділиться на групи по чотири
+        return value
+    value = re.sub(r"(?<!\w)(м|с|смт|вул|просп|пр|бульв|бул|пл|пров|буд|кв|оф)\. (?=\w)", "\\1.\u00a0", value)
+    value = re.sub(r"(?<=\d) (?=[\dа-яіїєґ])", "\u00a0", value)
+    return re.sub(r", (?=\d{1,4}[а-яіїєґ]?(?:[,;]|$))", ",\u00a0", value)
+
+
 class MissingFields(ValueError):
     """У шаблоні лишилися б незаповнені позначки."""
 

@@ -33,13 +33,13 @@ def fill_everything(client, session):
 
 def document_text(response):
     assert response.status_code == 200, response.text
-    return "\n".join(p.text for p in services.iter_paragraphs(Document(io.BytesIO(response.content))))
+    return "\n".join(p.text for p in services.iter_paragraphs(Document(io.BytesIO(response.content)))).replace("\u00a0", " ")
 
 
 def test_demo_dialogue_from_greeting_to_docx(client, session):
     assert client.get("/config").json() == {"demo": True}
     assert [t["code"] for t in client.get("/templates").json()] == ["nadannya_poslug"]
-    assert session["name"] == {"uk": "Договір надання юридичних послуг", "en": "Contract for legal services"}
+    assert session["name"] == {"uk": "Договір про надання юридичних послуг", "en": "Contract for legal services"}
 
     fill_everything(client, session)
     url = f"/session/{session['session_id']}"
@@ -52,8 +52,17 @@ def test_demo_dialogue_from_greeting_to_docx(client, session):
     assert "м. Львів" in text and "20 січня 2027 року" in text and "15.01.2027" not in text
     assert "Приватне підприємство «Вигадана Ромашка» в особі директора Іваненка Івана Івановича" in text
     assert "Виконавець Петренко Петро Петрович" in text
-    assert "до 10 числа місяця" in text and "протягом 1 року." in text
+    assert "до 10 числа місяця" in text and "протягом 5 днів з моменту" in text and "протягом 1 року." in text
     assert "{{" not in text
+
+
+def test_short_values_do_not_break_across_lines_in_the_contract(client, session):
+    save(client, session, {"customer_postal_address_and_zip_code": "00001, м. Львів, вул. Вигадана, 1", "contract_validity_period": "1 рік", "customer_iban": "UA" + "0" * 27})
+    answers = save(client, session, {"date": "15 січня 2027 року"}).json()["current_answers"]
+    assert answers["customer_postal_address_and_zip_code"] == "00001, м.\u00a0Львів, вул.\u00a0Вигадана,\u00a01"
+    assert (answers["contract_validity_period"], answers["date"]) == ("1\u00a0року", "15\u00a0січня 2027\u00a0року")
+    assert answers["customer_iban"] == "UA" + "0" * 27
+    assert session["field_groups"][2]["example"][0] == "+380\u00a000\u00a0000\u00a000\u00a001"
 
 
 def test_partial_answer_is_completed_by_the_next_message(client, session):

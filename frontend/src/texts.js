@@ -1,3 +1,9 @@
+// Число разом зі словом, яке йому пасує: «1 поле», «3 поля», «16 полів»
+const PLURAL = new Intl.PluralRules('uk')
+const count = (n, one, few, many) => `${n}\u00a0${{ one, few }[PLURAL.select(n)] ?? many}`
+/** Назва поля посеред речення: «Дата договору» стає «дата договору», а «ПІБ» та «IBAN» лишаються. */
+export const lower = (title) => (/^\p{Lu}{2}/u.test(title) ? title : title.charAt(0).toLowerCase() + title.slice(1))
+
 // Тексти сторінки. Те, що каже сервер, теж приходить двома мовами: { uk, en }
 export const TEXTS = {
   uk: {
@@ -5,7 +11,7 @@ export const TEXTS = {
     start: 'Почати',
     headline: 'Договір, який заповнюється з розмови',
     intro: 'Відповідайте на короткі запитання. Кожна відповідь після перевірки одразу стає на своє місце в договорі, а наприкінці ви завантажуєте файл Word.',
-    size: (questions, fields) => `Запитань: ${questions}, полів: ${fields}`,
+    size: (questions, fields) => `${count(questions, 'запитання', 'запитання', 'запитань')}, ${count(fields, 'поле', 'поля', 'полів')}`,
     template: 'Договір',
     inBrowser: 'Це демо працює у вашому браузері за простими правилами, без мовної моделі. Відповіді не покидають цю сторінку і зникнуть, коли ви її закриєте. Приклади вигадані.',
     onServer: 'Відповіді зберігаються в базі цього сервера і нікуди більше не надсилаються.',
@@ -22,27 +28,39 @@ export const TEXTS = {
     left: (n) => `Наступне поле, ще ${n}`,
     placeholder: 'Ваша відповідь',
     forExample: (text) => `Наприклад: ${text}`,
-    editExample: 'Наприклад: зміни місто на Одеса',
+    editExample: 'Наприклад: місто Одеса',
+    editOwn: (field) => `Наприклад: зміни ${field} на …`,
     plan: 'Про що запитаю',
     done: 'готово',
     added: 'Додано до договору:',
+    changed: 'Змінено:',
+    same: 'У договорі вже так:',
+    was: 'було',
+    now: 'стало',
     ready: 'Договір готовий',
-    file: (fields) => `contract.docx, документ Word, заповнено полів: ${fields}`,
+    file: (fields) => `Файл Word, заповнено ${count(fields, 'поле', 'поля', 'полів')}`,
+    making: 'Готую файл…',
+    made: 'Файл завантажено',
+    restart: 'Новий договір',
+    restartAsk: 'Почати новий договір?',
+    restartNote: 'Цей договір ще не завантажено. Якщо почати новий, відповіді зникнуть.',
+    restartYes: 'Почати новий',
+    restartNo: 'Залишитися',
     send: 'Надіслати',
     example: 'Відповісти прикладом',
     fillAll: 'Заповнити все',
     fillAllHint: 'Заповнити решту полів вигаданими прикладами',
+    reading: 'Читаю відповідь…',
     saving: 'Записую…',
     starting: 'Запускаю перевірку в браузері. Це один раз, до 20 секунд…',
     offline: 'Не вдалося зв’язатися із сервером. Перевірте, чи він працює, і надішліть ще раз.',
-    noPython: 'Не вдалося завантажити Python для перевірки з cdn.jsdelivr.net. Перевірте інтернет і блокувальник реклами та спробуйте ще раз.',
+    noPython: 'Не вдалося запустити перевірку. Перевірте інтернет і блокувальник реклами та спробуйте ще раз.',
     noTemplates: 'Не вдалося завантажити договір.',
     retry: 'Спробувати ще раз',
     loading: 'Завантажую договір…',
     change: 'натисніть, щоб змінити',
     empty: 'порожньо',
     save: 'Зберегти',
-    failed: 'Не збережено: перевірка не відповідає. Спробуйте ще раз.',
     cancel: 'Скасувати',
     clickHint: 'Натисніть на поле, щоб змінити',
   },
@@ -51,7 +69,7 @@ export const TEXTS = {
     start: 'Start',
     headline: 'A contract that fills itself from a chat',
     intro: 'Answer short questions. Every answer is checked and goes straight to its place in the contract, and at the end you download a Word file.',
-    size: (questions, fields) => `${questions} questions, ${fields} fields`,
+    size: (questions, fields) => `${questions}\u00a0${questions === 1 ? 'question' : 'questions'}, ${fields}\u00a0${fields === 1 ? 'field' : 'fields'}`,
     template: 'Contract',
     inBrowser: 'This demo runs in your browser on simple rules, without a language model. The answers never leave this page and are gone when you close it. All examples are invented.',
     onServer: 'The answers are stored in the database of this server and are not sent anywhere else.',
@@ -69,26 +87,38 @@ export const TEXTS = {
     placeholder: 'Your answer',
     forExample: (text) => `For example: ${text}`,
     editExample: 'For example: change the city to Одеса',
+    editOwn: (field) => `For example: change ${field} to …`,
     plan: 'What I will ask about',
     done: 'done',
     added: 'Added to the contract:',
+    changed: 'Changed:',
+    same: 'The contract already has this:',
+    was: 'was',
+    now: 'now',
     ready: 'The contract is ready',
-    file: (fields) => `contract.docx, a Word document with all ${fields} fields filled in`,
+    file: (fields) => `A Word file, ${fields}\u00a0${fields === 1 ? 'field' : 'fields'} filled in`,
+    making: 'Making the file…',
+    made: 'File downloaded',
+    restart: 'New contract',
+    restartAsk: 'Start a new contract?',
+    restartNote: 'This contract has not been downloaded yet. If you start a new one, the answers will be gone.',
+    restartYes: 'Start a new one',
+    restartNo: 'Stay here',
     send: 'Send',
     example: 'Answer with an example',
     fillAll: 'Fill everything',
     fillAllHint: 'Fill the rest of the fields with invented examples',
+    reading: 'Reading the answer…',
     saving: 'Saving…',
     starting: 'Starting the checks in your browser. This happens once and takes up to 20 seconds…',
     offline: 'The server does not answer. Check that it is running and send again.',
-    noPython: 'The checks need Python from cdn.jsdelivr.net, and it did not load. Check the connection and the ad blocker, then try again.',
+    noPython: 'The checks did not start. Check the connection and the ad blocker, then try again.',
     noTemplates: 'The contract could not be loaded.',
     retry: 'Try again',
     loading: 'Loading the contract…',
     change: 'click to change',
     empty: 'empty',
     save: 'Save',
-    failed: 'Not saved: the checks do not answer. Try again.',
     cancel: 'Cancel',
     clickHint: 'Click or tap a field to change it',
   },
@@ -96,14 +126,26 @@ export const TEXTS = {
 
 const both = (make) => ({ uk: make('uk'), en: make('en') })
 // titles задає порядок полів у договорі
-const list = (fields, titles, lang) => Object.keys(titles).filter((f) => fields.includes(f)).map((f) => titles[f].title[lang]).join(', ')
+const inOrder = (fields, titles) => Object.keys(titles).filter((f) => fields.includes(f))
+const list = (names, lang) => new Intl.ListFormat(lang).format(names)
+// Значення всередині лапок має власні лапки: «ТОВ „Калина“»
+const quote = { uk: (value) => `«${value.replaceAll('«', '„').replaceAll('»', '“')}»`, en: (value) => `“${value}”` }
 
 export const REPLIES = {
-  saved: (fields, titles, answers) => Object.keys(titles).filter((f) => fields.includes(f)).map((f) => ({ title: titles[f].title, value: answers[f] })),
-  missing: (fields, titles) => both((l) => (l === 'uk' ? 'Ще потрібно: ' : 'Still needed: ') + list(fields, titles, l) + '.'),
-  wrong: (errors, titles) => both((l) => errors.map((e) => `${titles[e.field].title[l]}, ${l === 'uk' ? `«${e.value}»` : `“${e.value}”`}: ${e.message[l]}`).join('\n')),
+  /** Що записано: { title, value, kind, old }. Для зміни видно й попереднє значення. */
+  saved: (fields, titles, answers, before = {}) => inOrder(fields, titles).map((f) => ({
+    title: titles[f].title, value: answers[f], old: before[f], kind: !(f in before) ? 'added' : before[f] === answers[f] ? 'same' : 'changed',
+  })),
+  missing: (fields, titles) => {
+    const names = (lang) => inOrder(fields, titles).map((f) => lower(titles[f].title[lang]))
+    return {
+      uk: fields.length === 1 ? `Лишилося ще одне: ${names('uk')}.` : `Ще потрібні ${list(names('uk'), 'uk')}.`,
+      en: `I still need ${list(names('en').map((name) => `the ${name}`), 'en')}.`,
+    }
+  },
+  wrong: (errors, titles) => both((l) => Object.keys(titles).flatMap((f) => errors.filter((e) => e.field === f)).map((e) => `${titles[e.field].title[l]}, ${quote[l](String(e.value))}: ${e.message[l]}`).join('\n')),
   done: {
-    uk: 'Усі поля заповнено. Перегляньте договір: будь-яке поле можна змінити, натиснувши на нього або написавши тут.',
+    uk: 'Усі поля заповнено. Перегляньте договір: будь‑яке поле можна змінити, натиснувши на нього або написавши тут.',
     en: 'Every field is filled in. Look through the contract: to change a field, click it or write here.',
   },
   ready: { uk: 'Файл завантажено. Можна змінити поле й завантажити ще раз.', en: 'The file is downloaded. You can change a field and download it again.' },

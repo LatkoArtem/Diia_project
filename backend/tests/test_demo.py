@@ -73,6 +73,140 @@ def test_earlier_answer_can_be_corrected_in_the_middle_of_the_dialogue():
         assert demo.collect(text, GROUPS["names"]["fields"], ["city", "enterprise", "date"])["fields"] == {"city": "Одеса"}
 
 
+def saved(reply):
+    """Що справді потрапить у договір, і з яких полів людина побачить помилку."""
+    clean, errors = normalize_answers("nadannya_poslug", reply.get("fields", {}))
+    return clean, [e["field"] for e in errors]
+
+
+@pytest.mark.parametrize("text, clean, wrong", [
+    ("City: Hello", {}, ["city"]),
+    ("Hello, Калина, 15.01.2027", {"date": "15.01.2027"}, []),  # місто це чи назва, не видно: так само, як після «Привіт»
+    ("Hello, «Вигадана Ромашка», 15.01.2027", {"enterprise": "Вигадана Ромашка", "date": "15.01.2027"}, []),
+    ("Hello, м. Львів, 15.01.2027", {"city": "Львів", "date": "15.01.2027"}, []),
+    ("Hello, Львів, Калина, 15.01.2027", {"city": "Львів", "enterprise": "Калина", "date": "15.01.2027"}, []),
+    ("Hello! Львів, Калина, 15.01.2027", {"city": "Львів", "enterprise": "Калина", "date": "15.01.2027"}, []),
+    ("в Одесі, Калина, 15.01.2027", {"enterprise": "Калина", "date": "15.01.2027"}, ["city"]),
+    ("у Львові, «Калина»", {"enterprise": "Калина"}, ["city"]),
+    ("місто має бути Одеса, назва буде Калина", {"city": "Одеса", "enterprise": "Калина"}, []),
+    ("м. Львів, ТОВ «Дуже Довга Назва», 15 січня 2027 року", {"city": "Львів", "date": "15 січня 2027 року"}, ["enterprise"]),
+    ("Львів, ФОП Петренко, 15.01.2027", {"city": "Львів", "date": "15.01.2027"}, ["enterprise"]),
+    ("Державне підприємство «Калина», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("Торговий дім \"Ромашка\", Львів, 15.01.2027", {"city": "Львів", "enterprise": "Торговий дім \"Ромашка\"", "date": "15.01.2027"}, []),
+    ("ПП Торговий дім «Ромашка», Львів", {"city": "Львів", "enterprise": "Торговий дім «Ромашка»"}, []),
+    ("місто Кривий Ріг, ПП «Торговий дім \"Ромашка\"»", {"city": "Кривий Ріг", "enterprise": "Торговий дім \"Ромашка\""}, []),
+    ("Київ, 15.01.2027, «ТОВ Зоря»", {"city": "Київ", "date": "15.01.2027"}, ["enterprise"]),
+    ("Торговий дім \"Ромашка\"", {"enterprise": "Торговий дім \"Ромашка\""}, []),
+    ("Львів \"Ромашка\"", {"city": "Львів", "enterprise": "Ромашка"}, []),
+    ("Компанія «Калина», Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Львів, «Калина» ТОВ, 15.01.2027", {"city": "Львів", "date": "15.01.2027"}, ["enterprise"]),
+    ("«Калина» ТОВ", {}, ["enterprise"]),
+    ("місто Львів «Калина» ТОВ", {"city": "Львів"}, ["enterprise"]),
+    ("Калина (ТОВ), Львів", {"city": "Львів"}, ["enterprise"]),
+    ("Львів, «Калина», ФОП", {"city": "Львів"}, ["enterprise"]),
+    ("Калина ТОВ у Львові", {}, ["enterprise", "city"]),
+    ("Кафе «Ранок» АТ, Львів", {"city": "Львів"}, ["enterprise"]),
+    ("Т.О.В. «Калина», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("КНП «Лікарня», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("комунальне некомерційне підприємство «Лікарня №1»", {}, ["enterprise"]),
+    ("Приватне акціонерне товариство «Зоря»", {}, ["enterprise"]),
+    ("limited liability company «Kalyna», Львів", {"city": "Львів"}, ["enterprise"]),
+    ("private enterprise «Калина», Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Місто: Привіт", {}, ["city"]),
+    ("місто: Дякую", {}, ["city"]),
+    ("Привіт, Калина, 15.01.2027", {"date": "15.01.2027"}, []),
+    ("Добрий день, Львів, Калина, 15.01.2027", {"city": "Львів", "enterprise": "Калина", "date": "15.01.2027"}, []),
+    ("місто Львів чи Київ", {}, ["city"]),
+    ("City: Львів or Київ", {}, ["city"]),
+    ("Львів чи Київ", {}, []),
+    ("назва Калина чи Зоря, місто Львів", {"city": "Львів"}, []),
+    ("підприємство називається Калина, місто Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("місто зветься Львів, називається Калина", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("The company is called Калина, the city is Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("місто Львів Кафе «Ранок»", {}, []),
+    ("Львів Торговий дім \"Ромашка\", 15.01.2027", {"date": "15.01.2027"}, []),
+    ("Львів, Торговий дім \"Ромашка\"", {"city": "Львів", "enterprise": "Торговий дім \"Ромашка\""}, []),
+    ("у Львові «Калина»", {"enterprise": "Калина"}, ["city"]),
+    ("Калина, у Львові, 15.01.2027", {"enterprise": "Калина", "date": "15.01.2027"}, ["city"]),
+    ("Кафе «Ранок»", {"enterprise": "Кафе «Ранок»"}, []),
+    ("Моя фірма «Калина»", {"enterprise": "Калина"}, []),
+    ("Компанія Калина, Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Транспортна компанія Калина, Львів", {"city": "Львів", "enterprise": "Транспортна компанія Калина"}, []),
+    ("Кафе Ранок, Львів, 15.01.2027", {"city": "Львів", "enterprise": "Кафе Ранок", "date": "15.01.2027"}, []),
+    ("Кафе Ранок місто Львів", {"city": "Львів", "enterprise": "Кафе Ранок"}, []),
+    ("Our company is «Калина», our city is Львів", {"city": "Львів", "enterprise": "Калина"}, []),
+    ("Черкасах, «Калина»", {"enterprise": "Калина"}, ["city"]),
+    ("«Пекарі», «Калина»", {"city": "Пекарі", "enterprise": "Калина"}, []),
+    ("місто «Пекарі», ПП «Калина»", {"city": "Пекарі", "enterprise": "Калина"}, []),
+    ("підприємство Калина, «Тарту»", {"city": "Тарту", "enterprise": "Калина"}, []),
+])
+def test_basic_info_is_saved_right_or_explained(text, clean, wrong):
+    """Значення не зсуваються в чуже поле, а частина назви не губиться мовчки."""
+    assert saved(demo.collect(text, GROUPS["basic_info"]["fields"], ())) == (clean, wrong)
+
+
+@pytest.mark.parametrize("text, clean, wrong", [
+    ("зміни місто на Одесу", {"city": "Одеса"}, []),
+    ("зміни місто з Києва на Білу Церкву", {"city": "Біла Церква"}, []),
+    ("Зміни місто на Одесу, будь ласка", {"city": "Одеса"}, []),
+    ("Change the city to Одесу", {"city": "Одеса"}, []),
+    ("місто має бути Одеса", {"city": "Одеса"}, []),
+    ("місто буде Одеса", {"city": "Одеса"}, []),
+    ("місто це Одеса", {"city": "Одеса"}, []),
+    ("зміни місто на Львові", {}, ["city"]),
+    ("City: Hello", {}, ["city"]),
+    ("ПІБ виконавця має бути Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}, []),
+    ("підприємство має бути ТОВ Калина", {}, ["enterprise"]),
+    ("підприємство «Це буде кава»", {"enterprise": "Це буде кава"}, []),
+    ("зміни підприємство на «Калину»", {"enterprise": "Калину"}, []),
+    ("зміни строк оплати на 1", {"money_transfer_deadline": "1 дня"}, []),
+    ("зміни строк оплати на 2 тижні", {}, ["money_transfer_deadline"]),
+    ("зміни строк оплати на 10 робочих днів", {"money_transfer_deadline": "10 робочих днів"}, []),
+    ("зміни назву на «Зоря» ТОВ", {}, ["enterprise"]),
+    ("назва Зоря ТОВ", {}, ["enterprise"]),
+    ("зміни місто на Нью-Йорк", {"city": "Нью-Йорк"}, []),
+    ("зміни місто на Тарту", {"city": "Тарту"}, []),
+    ("зміни місто на «Турку»", {"city": "Турку"}, []),
+    ("зміни місто на Одесі", {}, ["city"]),
+    ("місто повинно бути Одеса", {"city": "Одеса"}, []),
+    ("місто мало бути Одеса", {"city": "Одеса"}, []),
+    ("місто краще Одеса", {"city": "Одеса"}, []),
+    ("місто десь Одеса", {}, ["city"]),
+    ("The city must be Одеса", {"city": "Одеса"}, []),
+    ("назва повинна бути Зоря", {"enterprise": "Зоря"}, []),
+    ("підприємство Життя краще разом", {"enterprise": "Життя краще разом"}, []),
+    ("ПІБ виконавця повинно бути Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}, []),
+    ("ПІБ виконавця мабуть Сидоренко Сидір", {}, []),
+    ("зміни місто на Львів чи Київ", {}, ["city"]),
+    ("зміни назву на Калина чи Зоря", {}, []),
+    ("зміни назву на «Все або нічого»", {"enterprise": "Все або нічого"}, []),
+    ("зміни назву на Кафе «Ранок»", {"enterprise": "Кафе «Ранок»"}, []),
+    ("зміни назву на Готель \"Люкс\"", {"enterprise": "Готель \"Люкс\""}, []),
+])
+def test_change_from_the_chat_is_saved_right_or_explained(text, clean, wrong):
+    assert saved(demo.review(text, ALL)) == (clean, wrong)
+
+
+@pytest.mark.parametrize("field", ALL)
+def test_the_advised_wording_of_a_change_is_understood(field):
+    for lang in ("uk", "en"):
+        advice = f"{demo.get_title(field)[lang]} {demo.EXAMPLES[field]}"
+        assert advice in demo.review(f"{demo.get_title(field)[lang]}: не знаю", ALL)["message"][lang]
+        assert list(saved(demo.review(advice, ALL))[0]) == [field], advice
+
+
+def test_city_in_quotes_goes_to_the_empty_field():
+    """Після «візьміть її в лапки» людина пише лише «Пекарі», а назва підприємства вже записана."""
+    fields = GROUPS["basic_info"]["fields"]
+    assert demo.collect("«Пекарі»", fields, ["enterprise", "date"])["fields"] == {"city": "«Пекарі»"}
+    assert demo.collect("ПП «Зоря»", fields, ["enterprise", "date"])["fields"] == {"enterprise": "Зоря"}
+
+
+def test_company_name_in_another_case_is_asked_in_quotes():
+    reply = demo.review("зміни підприємство на Калину", ALL)
+    assert reply["action"] == "chat" and "в лапках" in reply["message"]["uk"]
+
+
 @pytest.mark.parametrize("text", [
     "Львів, Вигадана Ромашка, 15.01.2027",
     "15.01.2027, м. Львів, підприємство Вигадана Ромашка",
@@ -125,6 +259,10 @@ CUSTOMER, PERFORMER = "Іваненка Івана Івановича", "Пет�
     f"виконавець {PERFORMER}, замовник {CUSTOMER}",
     f"{PERFORMER} — виконавець, {CUSTOMER} — замовник",
     f"ПІБ замовника {CUSTOMER}\nПІБ виконавця {PERFORMER}",
+    f"директор {CUSTOMER}, виконавець {PERFORMER}",
+    f"Замовник: в особі директора {CUSTOMER}; виконавець: {PERFORMER}",
+    f"в особі директора {CUSTOMER}, {PERFORMER}",
+    f"В особі директора {CUSTOMER} та {PERFORMER}",
 ])
 def test_parties_are_not_mixed_up(text):
     assert collect("names", text) == {"full_name_customer": CUSTOMER, "full_name_performer": PERFORMER}
@@ -230,8 +368,8 @@ def test_unclear_addresses_are_asked_again(text):
 @pytest.mark.parametrize("text, result", [
     ("до 10 числа, 5 днів, 1 рік", ("10", "5", "1 року")),
     ("10, 5, 6 місяців", ("10", "5", "6 місяців")),
-    ("до 10 числа, 5 банківських днів, один рік", ("10", "5", "одного року")),
-    ("на 2 роки, оплата 5 банківських днів, акт до 10 числа", ("10", "5", "2 років")),
+    ("до 10 числа, 5 банківських днів, один рік", ("10", "5 банківських", "одного року")),
+    ("на 2 роки, оплата 5 банківських днів, акт до 10 числа", ("10", "5 банківських", "2 років")),
     ("оплата: 5, акт: 10, строк: 1 рік", ("10", "5", "1 року")),
     ("5 днів на оплату, 10 акт, 1 рік і 6 місяців", ("10", "5", "1 року і 6 місяців")),
     ("до 10 числа 5 днів 1,5 року", ("10", "5", "1,5 року")),
@@ -239,6 +377,7 @@ def test_unclear_addresses_are_asked_again(text):
     ("до 10 числа, 5 днів, до 31 грудня 2027 року", ("10", "5", None)),
     ("до 10 числа, 5 днів, до кінця 2027 року", ("10", "5", None)),
     ("10, 5-7 днів, 1 рік", ("10", None, "1 року")),
+    ("до 10 числа, 2 тижні, 1 рік", ("10", "2 тижні", "1 року")),
 ])
 def test_terms(text, result):
     """None: значення незрозуміле, його треба перепитати."""
@@ -268,19 +407,19 @@ def test_one_term_goes_to_the_field_that_is_still_empty(text, missing, fields):
 
 def test_long_answer_does_not_hang_the_server():
     start = time.perf_counter()
-    for text in ("1" * 1000, "назва " * 200):
+    for text in ("1" * 1000, "назва " * 200, "Назва" * 200 + "«", "ТОВ " * 250, "«а " * 300):
         demo.review(text, ALL)
         for group in GROUPS:
             collect(group, text)
     assert time.perf_counter() - start < 5  # до виправлення сама лише тисяча одиниць займала 14 секунд
 
 
-@pytest.mark.parametrize("text", ["Генеруй", "ок", "Так, все вірно", "yes", "Download"])
+@pytest.mark.parametrize("text", ["Генеруй", "ок", "Так, все вірно", "yes", "Download", "завантажити", "Завантаж файл", "Завантажити DOCX", "скачай", "дай файл"])
 def test_review_confirms(text):
     assert demo.review(text, ALL)["action"] == "generate"
 
 
-@pytest.mark.parametrize("text", ["ні", "не генеруй", "щось не так", "привіт", "Thank you", "дякую"])
+@pytest.mark.parametrize("text", ["ні", "не генеруй", "не завантажуй", "щось не так", "привіт", "Thank you", "дякую"])
 def test_review_does_not_generate_without_consent(text):
     assert demo.review(text, ALL)["action"] == "chat"
 
@@ -372,6 +511,52 @@ def test_question_does_not_change_or_confirm_anything():
         assert demo.review(text, ALL)["action"] == "chat"
 
 
+@pytest.mark.parametrize("text, city, name", [
+    ("Львів і «Калина»", "Львів", "Калина"),
+    ("Кривий Ріг та «Калина», 15.01.2027", "Кривий Ріг", "Калина"),
+    ('Львів and "Kalyna"', "Львів", "Kalyna"),
+    ("«Львів» і «Калина»", "Львів", "Калина"),
+    ("Кривий Ріг - «Калина»", "Кривий Ріг", "Калина"),
+    ("Кривий Ріг\n«Калина»\n15.01.2027", "Кривий Ріг", "Калина"),
+    ("Торговий дім і «Ромашка», Львів", "Львів", "Торговий дім і «Ромашка»"),
+    ("Львів, назва компанії Калина", "Львів", "Калина"),
+    ("назва нашої фірми Калина, Львів", "Львів", "Калина"),
+    ("підприємство Калина у місті Львів", "Львів", "Калина"),
+    ("Львів, «Агро-АТ»", "Львів", "Агро-АТ"),
+    ("Львів, АТ-Сервіс", "Львів", "АТ-Сервіс"),
+    ("місто не Київ, а Львів, «Не кава, а чай»", "Львів", "Не кава, а чай"),
+])
+def test_city_and_company_name_keep_their_own_words(text, city, name):
+    found = demo.collect(text, GROUPS["basic_info"]["fields"], [])["fields"]
+    clean, errors = normalize_answers("nadannya_poslug", found)
+    assert (clean.get("city"), clean.get("enterprise"), errors) == (city, name, [])
+
+
+@pytest.mark.parametrize("text", ["Львів, «Калина» ООО", "ООО «Калина», Львів", "Калина - ТОВ, Львів"])
+def test_other_company_form_is_refused_and_the_city_stays(text):
+    clean, errors = normalize_answers("nadannya_poslug", demo.collect(text, GROUPS["basic_info"]["fields"], [])["fields"])
+    assert clean == {"city": "Львів"} and [e["field"] for e in errors] == ["enterprise"]
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("дата не 15.01.2027, а 20.01.2027", {"date": "20.01.2027"}),
+    ("зміни дату не на 15.01.2027, а на 20.01.2027", {"date": "20.01.2027"}),
+    ("оплата не 5 днів, а 7", {"money_transfer_deadline": "7"}),
+    ("строк дії не 1 рік, а 6 місяців", {"contract_validity_period": "6 місяців"}),
+    ("ПІБ виконавця не Петренко Петро, а Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
+    ("назва не «Зоря», а «Калина»", {"enterprise": "Калина"}),
+    ("the city is not Київ but Львів", {"city": "Львів"}),
+])
+def test_not_this_but_that_takes_the_second_value(text, fields):
+    reply = demo.review(text, ALL)
+    assert (reply["action"], reply.get("fields")) == ("update", fields)
+
+
+@pytest.mark.parametrize("text", ["місто неправильне, треба Київ", "назва неправильна, треба Зоря", "назва насправді Зоря", "назва саме Зоря", "назва десь Зоря", "місто саме Нью-Йорк"])
+def test_words_around_a_correction_do_not_get_into_the_contract(text):
+    assert demo.review(text, ALL)["action"] == "chat"
+
+
 # Власний шаблон: сторони звуться інакше, а одна назва (city) збігається з вбудованим шаблоном
 OWN = ["landlord_full_name", "tenant_full_name", "tenant_iban", "sum", "total_sum", "city", "сума_на_руки"]
 
@@ -389,6 +574,7 @@ def test_field_of_an_own_template_takes_the_whole_answer(text, field):
     ("Зміни sum на 700", {"sum": "700"}),
     ("Зміни sum з 500 на 700", {"sum": "700"}),
     ("sum: 700", {"sum": "700"}),
+    ("sum має бути 700", {"sum": "700"}),
     ("Зміни total_sum на -5", {"total_sum": "-5"}),
     ("Зміни Tenant Full Name на Петренко Петро", {"tenant_full_name": "Петренко Петро"}),
     ("landlord_full_name: ТОВ Дім на розі, sum", {"landlord_full_name": "ТОВ Дім на розі, sum"}),
