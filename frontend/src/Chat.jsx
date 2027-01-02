@@ -67,7 +67,7 @@ export default function Chat({ t, lang, groups, answers, messages, busy, example
       <div className="log" role="log" ref={log} tabIndex={0} aria-label={t.chat}>
         {groups.length <= 10 && <Plan t={t} lang={lang} groups={groups} answers={answers} />}
         {messages.map((m, i) => m.role === 'note' ? <Report key={i} t={t} lang={lang} text={m.text} />
-          : m.role === 'error' ? <div key={i} className="error"><Icon name="alert" /><div>{m.text[lang].split('\n').map((line) => <p key={line}>{line}</p>)}</div></div>
+          : m.role === 'error' ? <div key={i} className="error"><Icon name="alert" /><div>{pretty(m.text[lang]).split('\n').map((line) => <p key={line}>{line}</p>)}</div></div>
             : <p key={i} className={m.role} lang={m.role === 'user' ? 'uk' : undefined}>{pretty(m.text[lang] ?? m.text)}</p>)}
         {waiting && <div className="wait" role="status"><i /><span>{waitsForStart ? t.starting : busy === 'save' ? t.saving : t.reading}</span></div>}
         {after}

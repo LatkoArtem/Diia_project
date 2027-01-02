@@ -32,7 +32,7 @@ function Field({ name, left, right, t, lang, info, value, error, active, fresh, 
         <span role="button" tabIndex={0} className={state} style={{ '--letters': text.length }} data-field={name} onClick={() => onOpen(name)} onKeyDown={onKeyDown}
           aria-label={`${title}: ${value === undefined ? t.empty : text}, ${t.change}`}>{ink}</span>
       )}
-      {error && !editing && <span className="error" role="alert"> {error.message[lang]}</span>}
+      {error && !editing && <span className="error" role="alert"> {pretty(error.message[lang])}</span>}
     </>
   )
 }
@@ -57,7 +57,7 @@ function Editor({ name, t, lang, info, value, error, offline, place, onSave, onC
     if (reply && !reply.errors.length) onClose()
     else input.current?.focus()
   }
-  const problem = failed ? offline : error?.message[lang]
+  const problem = pretty((failed ? offline : error?.message[lang]) ?? '')
   return (
     <form ref={form} className="edit" style={{ '--x': `${place.x}px`, '--y': `${place.y}px` }} onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
       <label htmlFor="edit">{info.title[lang]}</label>

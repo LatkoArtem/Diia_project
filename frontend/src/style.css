@@ -131,7 +131,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 
 .paper { max-width: 794px; margin: 0 auto; padding: 72px 68px 88px 84px; border-radius: 3px; background: var(--sheet); box-shadow: var(--shadow-sheet); font: 16px/1.6 var(--serif); font-variant-numeric: lining-nums; hyphens: auto; hyphenate-limit-chars: 7 3 3; }
 .p { margin-bottom: 7px; white-space: pre-line; overflow-wrap: anywhere; }
-.p.justify { text-align: justify; text-wrap: pretty; }
+.p.justify { text-align: justify; }
 .p.right { text-align: right; }
 .p.center { text-align: center; }
 .p.bold { font-weight: 650; }
@@ -197,9 +197,12 @@ dialog button { flex: 1 0 auto; min-height: 44px; }
 @keyframes breathe { 50% { opacity: .35; transform: scale(.7); } }
 @keyframes flash { 0%, 35% { background: var(--flash); box-shadow: 0 0 0 3px var(--flash); } }
 
+@media (max-width: 1300px) { .start .p.justify { text-align: left; } } /* вузький аркуш: без переносів виключка лишає діри */
 @media (max-width: 1100px) {
-  .title strong { font-size: 15px; }
+  .title strong { font-size: 15px; white-space: normal; text-wrap: balance; }
+  .tip { display: none; }
   .intro { padding: 24px 32px 24px 36px; }
+  .go p { width: 100%; text-wrap: balance; }
   .lead { font-size: 18px; }
   footer { padding: 0 32px 24px 36px; }
   .work { --left: clamp(320px, 38%, 400px); }
@@ -215,12 +218,12 @@ dialog button { flex: 1 0 auto; min-height: 44px; }
   .p.justify { text-align: left; }
   .bar { flex-wrap: wrap; }
   .title { flex-basis: 100%; }
-  .tip { display: none; }
   .count { margin: 0 auto 0 0; }
   .row.sides { grid-auto-flow: row; gap: 20px; }
 }
 
-@media (min-width: 701px) and (max-width: 900px) { .name { font-size: 16px; } } /* поруч із «Українська» у вузькій колонці */
+@media (min-width: 701px) and (max-width: 900px) { .go p { align-content: start; min-height: 4.05em; } } /* три рядки наперед: поки договір вантажиться, назва ще порожня */
+@media (max-width: 340px), (min-width: 701px) and (max-width: 900px) { .name { font-size: 16px; } } /* поруч із «Українська» у вузькій колонці */
 
 @media (max-width: 700px) {
   .app { grid-template-columns: minmax(0, 1fr); }
@@ -233,7 +236,7 @@ dialog button { flex: 1 0 auto; min-height: 44px; }
   .lead { margin-top: 16px; }
   .go { margin-top: 24px; }
   .go .big { width: 100%; }
-  .go p { width: 100%; text-align: center; }
+  .go p { text-align: center; }
   .start .contract { height: 460px; /* стільки ж, поки договір вантажиться: сторінка не стрибає */ mask: linear-gradient(#000 78%, #0000); }
   .start .scroll { overflow: hidden; }
   footer { padding: 24px 20px; font-size: 15px; }
