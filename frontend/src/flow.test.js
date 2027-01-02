@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { depth, glue, nextGroup, pretty, preview, sample } from './flow.js'
+import { depth, fieldErrors, glue, nextGroup, pretty, preview, sample } from './flow.js'
 import { lower, REPLIES, TEXTS } from './texts.js'
 
 const groups = [
@@ -27,6 +27,14 @@ test('the start screen fills the first fields one by one', () => {
   assert.deepEqual(preview(groups, 2), { city: 'Львів', enterprise: 'Ромашка' })
   assert.deepEqual(Object.keys(preview(groups, 99)), groups[0].fields)
   assert.deepEqual(preview([groups[2]], 5), {})
+})
+
+test('a refused change from the chat does not mark a field that already has a good value', () => {
+  const refused = { field: 'name', value: 'ТОВ «Калина»' }
+  assert.deepEqual(fieldErrors({}, { name: '' }, { errors: [refused], current_answers: { name: 'Ромашка' } }, true), {})
+  assert.deepEqual(fieldErrors({}, { name: '' }, { errors: [refused], current_answers: {} }, true), { name: refused }) // поле порожнє: видно, чого бракує
+  assert.deepEqual(fieldErrors({}, { name: '' }, { errors: [refused], current_answers: { name: 'Ромашка' } }, false), { name: refused }) // вікно поля відкрите
+  assert.deepEqual(fieldErrors({ name: refused, city: refused }, { name: '' }, { errors: [], current_answers: {} }, true), { city: refused })
 })
 
 test('the depth of a clause sets its indent', () => {
@@ -63,6 +71,8 @@ test('a missing field is named inside a normal sentence', () => {
 test('a wrong value keeps its own quotation marks readable', () => {
   const error = { field: 'name', value: 'ТОВ «Калина»', message: { uk: 'ні', en: 'no' } }
   assert.equal(REPLIES.wrong([error], titles).uk, 'Назва підприємства, «ТОВ „Калина“»: ні')
+  const city = { field: 'city', value: 'Одесі', message: error.message }
+  assert.equal(REPLIES.wrong([error, city], titles).en, 'City, “Одесі”: no\nCompany name, “ТОВ «Калина»”: no') // порядок договору
 })
 
 test('Ukrainian words agree with numbers', () => {

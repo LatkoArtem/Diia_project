@@ -143,7 +143,7 @@ export const REPLIES = {
       en: `I still need ${list(names('en').map((name) => `the ${name}`), 'en')}.`,
     }
   },
-  wrong: (errors, titles) => both((l) => errors.map((e) => `${titles[e.field].title[l]}, ${quote[l](String(e.value))}: ${e.message[l]}`).join('\n')),
+  wrong: (errors, titles) => both((l) => Object.keys(titles).flatMap((f) => errors.filter((e) => e.field === f)).map((e) => `${titles[e.field].title[l]}, ${quote[l](String(e.value))}: ${e.message[l]}`).join('\n')),
   done: {
     uk: 'Усі поля заповнено. Перегляньте договір: будь‑яке поле можна змінити, натиснувши на нього або написавши тут.',
     en: 'Every field is filled in. Look through the contract: to change a field, click it or write here.',

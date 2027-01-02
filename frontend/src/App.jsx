@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import Chat from './Chat'
 import Contract from './Contract'
-import { nextGroup, preview, sample } from './flow'
+import { fieldErrors, nextGroup, preview, sample } from './flow'
 import Icon from './Icon'
 import { lower, REPLIES, TEXTS } from './texts'
 
@@ -106,10 +106,7 @@ function Page({ config, again, onReload, onRestart }) {
     setAnswers(reply.current_answers)
     setFresh(reply.updated_fields)
     if (reply.updated_fields.length) setDownloaded(false)
-    setErrors((old) => ({
-      ...Object.fromEntries(Object.entries(old).filter(([f]) => !(f in fields))),
-      ...Object.fromEntries(reply.errors.map((e) => [e.field, e])),
-    }))
+    setErrors((old) => fieldErrors(old, fields, reply, fromChat))
     if (fromChat && reply.updated_fields.length) add('note', REPLIES.saved(reply.updated_fields, template.fields, reply.current_answers, before))
     if (fromChat && reply.errors.length) add('error', REPLIES.wrong(reply.errors, template.fields))
 

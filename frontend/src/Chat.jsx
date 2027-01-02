@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IN_BROWSER } from './api'
 import { nextGroup, pretty } from './flow'
 import Icon from './Icon'
@@ -44,7 +44,7 @@ export default function Chat({ t, lang, groups, answers, messages, busy, example
   const waiting = !!busy && busy !== 'file' // файл готує сама кнопка, розмова стоїть на місці
   const waitsForStart = IN_BROWSER && !messages.some((m) => m.role === 'note')
 
-  useEffect(() => { log.current.scrollTop = log.current.scrollHeight }, [messages, busy])
+  useLayoutEffect(() => { log.current.scrollTop = log.current.scrollHeight }, [messages, busy]) // до малювання: інакше картка з кнопкою на мить зсувається
   useEffect(() => { // коли відкрилася клавіатура, останнє повідомлення лишається на видноті
     const keep = new ResizeObserver(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight })
     keep.observe(log.current)

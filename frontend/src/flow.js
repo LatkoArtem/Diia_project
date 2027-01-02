@@ -14,6 +14,12 @@ export function preview(groups, n) {
   return Object.fromEntries(all.filter(([, value]) => value).slice(0, n))
 }
 
+/** Помилки біля полів договору. Якщо в полі вже стоїть правильне значення, невдалу спробу з розмови пояснює лише розмова. */
+export const fieldErrors = (old, sent, reply, fromChat) => ({
+  ...Object.fromEntries(Object.entries(old).filter(([f]) => !(f in sent))),
+  ...Object.fromEntries(reply.errors.filter((e) => !(fromChat && e.field in reply.current_answers)).map((e) => [e.field, e])),
+})
+
 /** Глибина номера пункту: «1.» 1, «1.2.» 2, «1.2.1.» 3. Без номера 0. */
 export const depth = (number) => number.split('.').filter(Boolean).length
 
