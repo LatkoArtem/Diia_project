@@ -511,6 +511,52 @@ def test_question_does_not_change_or_confirm_anything():
         assert demo.review(text, ALL)["action"] == "chat"
 
 
+@pytest.mark.parametrize("text, city, name", [
+    ("Львів і «Калина»", "Львів", "Калина"),
+    ("Кривий Ріг та «Калина», 15.01.2027", "Кривий Ріг", "Калина"),
+    ('Львів and "Kalyna"', "Львів", "Kalyna"),
+    ("«Львів» і «Калина»", "Львів", "Калина"),
+    ("Кривий Ріг - «Калина»", "Кривий Ріг", "Калина"),
+    ("Кривий Ріг\n«Калина»\n15.01.2027", "Кривий Ріг", "Калина"),
+    ("Торговий дім і «Ромашка», Львів", "Львів", "Торговий дім і «Ромашка»"),
+    ("Львів, назва компанії Калина", "Львів", "Калина"),
+    ("назва нашої фірми Калина, Львів", "Львів", "Калина"),
+    ("підприємство Калина у місті Львів", "Львів", "Калина"),
+    ("Львів, «Агро-АТ»", "Львів", "Агро-АТ"),
+    ("Львів, АТ-Сервіс", "Львів", "АТ-Сервіс"),
+    ("місто не Київ, а Львів, «Не кава, а чай»", "Львів", "Не кава, а чай"),
+])
+def test_city_and_company_name_keep_their_own_words(text, city, name):
+    found = demo.collect(text, GROUPS["basic_info"]["fields"], [])["fields"]
+    clean, errors = normalize_answers("nadannya_poslug", found)
+    assert (clean.get("city"), clean.get("enterprise"), errors) == (city, name, [])
+
+
+@pytest.mark.parametrize("text", ["Львів, «Калина» ООО", "ООО «Калина», Львів", "Калина - ТОВ, Львів"])
+def test_other_company_form_is_refused_and_the_city_stays(text):
+    clean, errors = normalize_answers("nadannya_poslug", demo.collect(text, GROUPS["basic_info"]["fields"], [])["fields"])
+    assert clean == {"city": "Львів"} and [e["field"] for e in errors] == ["enterprise"]
+
+
+@pytest.mark.parametrize("text, fields", [
+    ("дата не 15.01.2027, а 20.01.2027", {"date": "20.01.2027"}),
+    ("зміни дату не на 15.01.2027, а на 20.01.2027", {"date": "20.01.2027"}),
+    ("оплата не 5 днів, а 7", {"money_transfer_deadline": "7"}),
+    ("строк дії не 1 рік, а 6 місяців", {"contract_validity_period": "6 місяців"}),
+    ("ПІБ виконавця не Петренко Петро, а Сидоренко Сидір", {"full_name_performer": "Сидоренко Сидір"}),
+    ("назва не «Зоря», а «Калина»", {"enterprise": "Калина"}),
+    ("the city is not Київ but Львів", {"city": "Львів"}),
+])
+def test_not_this_but_that_takes_the_second_value(text, fields):
+    reply = demo.review(text, ALL)
+    assert (reply["action"], reply.get("fields")) == ("update", fields)
+
+
+@pytest.mark.parametrize("text", ["місто неправильне, треба Київ", "назва неправильна, треба Зоря", "назва насправді Зоря", "назва саме Зоря", "назва десь Зоря", "місто саме Нью-Йорк"])
+def test_words_around_a_correction_do_not_get_into_the_contract(text):
+    assert demo.review(text, ALL)["action"] == "chat"
+
+
 # Власний шаблон: сторони звуться інакше, а одна назва (city) збігається з вбудованим шаблоном
 OWN = ["landlord_full_name", "tenant_full_name", "tenant_iban", "sum", "total_sum", "city", "сума_на_руки"]
 

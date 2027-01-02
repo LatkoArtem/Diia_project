@@ -7,7 +7,7 @@ import re
 
 from field_groups import FIELD_GROUPS
 from field_metadata import FIELD_METADATA, get_title
-from validation import MONTHS, OTHER_FORM, QUOTED, SMALLTALK, genitive, ukrainian_date
+from validation import FORM, MONTHS, QUOTED, SMALLTALK, genitive, ukrainian_date
 
 # Дату теж ловимо із зайвими цифрами, а не обрізаємо до схожої на правильну
 DATE = rf"(?<!\d)\d+(?:[./-]\d+[./-]\d{{4,}}|\s+(?:{'|'.join(MONTHS)})[а-яіїєґ]*\s+\d{{4,}}(?:\s+року|\s*р\.)?)"
@@ -32,7 +32,7 @@ PARTY_PATTERNS = {
 # Підписи, з яких видно, чиє це значення: «Місто: Київ», «ПП Калина», «оплата 5 днів»
 LABELS = {
     "city": r"\bміст[оаі]\b|\bм(?=[.\s])",
-    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*|\b(?:називається|зветься)\b|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])|(?<!\w\s)\b(?:компанія|фірма)(?=\s+(?-i:[А-ЯІЇЄҐ]))",
+    "enterprise": r"(?:\bназв\w*\s+)?(?:\bприватн\w+\s+)?\bпідприємств\w*|\bназв\w*(?-i:\s+(?:наш\w+\s+)?(?:компані|фірм)\w*)?|\b(?:називається|зветься)\b|\b(?:ПП|ТОВ)\b|\b(?:компані|фірм)\w*(?=\s*[:—–-])|(?<!\w\s)\b(?:компанія|фірма)(?=\s+(?-i:[А-ЯІЇЄҐ]))",
     "date": r"\bдат[аиу]\b",
     "date_act_signed": r"\bакт\w*|\bчисл\w*",
     "money_transfer_deadline": r"\b(?:оплат|переказ|перерахув)\w*|\bдн\w*(?=\s*[:—–-])",
@@ -44,6 +44,7 @@ AFTER_LABEL = rf"(?:[\s.:=—–-]|{PARTY})*+"  # *+ не віддає наза�
 # Звичайна фраза замість назви, імені чи адреси. Список неповний: решту фраз видно лише в підсумку
 PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можна|треба|потріб\w+|давай|давайте|напишу|скажу|думаю|пізніше|потім|спочатку|зараз|поки"
           r"|[ув]чора|сьогодні|завтра|нічого|чому|навіщо|скільки|коли"
+          r"|(?:неправильн|хибн|помилков|інш)\w*|насправді|саме|просто"
           r"|помили\w+|пропусти\w*|скасу\w+|невідом\w+|скласти|укласти|договір|договору"
           r"|(?:змін|замін|онов)(?:и|іть|ити|ю)|(?:виправ|постав)(?:те|ити|лю)?)\b")
 # Значення після підпису тягнеться до розділового знака. Якщо в ньому є ще один підпис, межі не видно.
@@ -51,11 +52,10 @@ PHRASE = (r"^я\s|\b(?:не|немає?|хочу|хочемо|можу|можн�
 VALUE = rf"(?!(?-i:на|з|із|зі)\s)(?P<words>(?:(?!{BASIC})[^,;\n])+)(?=[,;\n]|$)"
 
 # Форма після назви: «Калина» ТОВ, Калина (ФОП). Беремо разом із назвою, щоб validation.py пояснив, чому цей шаблон не підходить
-FORM = rf"(?<!\w)(?:{OTHER_FORM})(?!\w)"
 NAME_AND_FORM = (rf"(?:^|(?<=[,;!\n])|(?:{LABELS['enterprise']}){AFTER_LABEL}|(?=[«„“\"]))\s*(?<!\w)(?=[\w«„“\"])((?:{QUOTED}|(?!{BASIC})[^,;!\n«„“\"])+?[\s,:—–-]*"
                  rf"(?:\(\s*{FORM}\s*\)|{FORM}(?=\W*(?:[,;!\n]|$)|\s+(?:{BASIC}|(?-i:[увз]|на|до|із|зі|та|й|і)\s))))")
 # Назва без підпису має починатися з великої літери на початку відповіді чи після коми
-BEFORE_QUOTES = rf"(?P<before>(?=(?-i:(?:[ув]\s+)?[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)\s*{QUOTED}"
+BEFORE_QUOTES = rf"(?P<before>(?=(?-i:(?:[ув]\s+)?[А-ЯІЇЄҐA-Z]))(?:(?!{BASIC}|{PARTY}|\b(?:компані|фірм)|{PHRASE})[^,;!\n:«„“\"])+?)[^\S\n]*{QUOTED}"
 BUSINESS = r"(?:кафе|бар|ресторан|готель|магазин|крамниця|салон|ательє|студія|агенція|агентство|бюро|центр|клініка|аптека|школа|клуб|фабрика|завод|група)\b"  # «Кафе "Ранок"» це назва, а не місто Кафе
 
 # За цими словами в режимі перевірки впізнаємо поле, яке треба змінити. Порядок важливий.
@@ -105,9 +105,11 @@ ENGLISH = [(re.compile(rf"\b(?:{en})\b", re.I), uk) for en, uk in (
     (r"(?:the\s+)?(?:contract\s+)?date", "дата"), (r"(?:the\s+)?(?:day\s+(?:when\s+)?)?(?:the\s+)?act(?:\s+is\s+signed)?", "акт"),
     (r"to\s+pay|for\s+payment", "на оплату"), (r"payment", "оплата"),
     (r"days?", "днів"), (r"months?", "місяців"), (r"1\s+year|one\s+year", "1 рік"), (r"years", "роки"),
-    (r"(\d+)(?:st|nd|rd|th)", r"\1 числа"), (r"and", "та"), (r"or", "чи"), (r"to", "на"),
+    (r"(\d+)(?:st|nd|rd|th)", r"\1 числа"), (r"and", "та"), (r"or", "чи"), (r"but", "а"), (r"to", "на"),
 )]
-TAIL = r"[\s,;—–-]+(?:та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
+# «дата не 15.01.2027, а 20.01.2027»: потрібне друге. Слова в лапках не чіпаємо
+NOT_THIS = re.compile(rf"({QUOTED})|\bне\s+(?:{QUOTED}|[^,;!\n«„“\"])+?,?\s+а\s+", re.I)
+TAIL = r"[\s,;—–-]+(?:(?-i:[увз]|із|зі)|та|і|й|а|піб|(?:поштова\s+)?адрес[аиу])?$"
 
 
 def _translate(text):
@@ -116,7 +118,7 @@ def _translate(text):
     parts = re.split(r"([«„“\"].+?[»”“\"])", ukrainian_date(text))
     for pattern, uk in [*ENGLISH, (FIELD_IS, r"\1: ")]:
         parts[::2] = [pattern.sub(uk, part) for part in parts[::2]]
-    return "".join(parts)
+    return NOT_THIS.sub(lambda m: m[1] or "", "".join(parts))
 
 
 def _like_a_name(value):
@@ -212,7 +214,8 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     def take(field, pattern):
         nonlocal rest
         if field in fields and field not in found and (m := re.search(pattern, rest, re.I)):
-            if re.search(PHRASE, m.groupdict().get("words") or "", re.I):  # назву в лапках беремо будь-яку
+            words = m.groupdict().get("words") or ""  # назву в лапках беремо будь-яку
+            if re.search(PHRASE, words, re.I) or field == "enterprise" and re.match(r"[а-яіїєґ].*\s[А-ЯІЇЄҐ]", words):  # «назва десь Зоря»: мала літера перед великою видає зайве слово
                 return
             found[field] = re.sub(TAIL, "", next((g for g in m.groups() if g), m[0]).strip(), flags=re.I)
             rest = rest[:m.start()] + ";" + rest[m.end():]
@@ -231,7 +234,7 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     take("city", rf"(?:{LABELS['city']}){AFTER_LABEL}({QUOTED})")
     named = rf"{company}++(?!{PARTY})(?-i:[А-ЯІЇЄҐA-Z])"  # «підприємство Зоря, «Тарту»»
     only_city = "city" not in filled and (re.search(named, rest, re.I) or "enterprise" in filled and not re.search(LABELS["enterprise"], rest, re.I))
-    take("city", rf"(?:^|(?<=[,;!\n]))\s*({QUOTED})\s*" + (r"(?=[,;!\n]|$)" if only_city else rf"[,;\n]\s*(?={company}?{QUOTED})"))
+    take("city", rf"(?:^|(?<=[,;!\n]))\s*({QUOTED})\s*" + (r"(?=[,;!\n]|$)" if only_city else rf"(?:[,;\n]|\s(?:та|і|й|[–—-])\s)\s*(?={company}?{QUOTED})"))
     take("enterprise", rf"{company}({BEFORE_QUOTES})")
     if m := re.search(rf"(?:^|(?<=[,;!\n]))\s*{BEFORE_QUOTES}", rest, re.I):
         # «Львів "Ромашка"» це місто й назва, якщо міста ще немає ні тут, ні в попередніх відповідях
@@ -239,6 +242,8 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
         if ("city" not in fields or {"city"} & {*found, *filled} or re.search(LABELS["city"], rest, re.I) or re.match(BUSINESS, m["before"], re.I)
                 or any(_like_a_name(w) for w in map(_clean, re.split(r"[,;!\n]", others)) if re.search(r"[^\W\d]", w))):
             take("enterprise", re.escape(m[0].strip()))
+        elif place := re.fullmatch(r"(.+?)\s+(?:та|і|й|[–—-])", m["before"]):  # «Львів і «Калина»»: дві відповіді
+            rest = rest[:m.start()] + ";" + place[1] + ";" + rest[m.end("before"):]
         elif re.search(r"(?<!^[увУВ])\s(?-i:[А-ЯІЇЄҐ])", m["before"]):
             rest = others  # «Львів Торговий дім "Ромашка"»: де закінчується місто й починається назва, без коми не видно
         elif re.search(r"\s(?-i:[а-яіїєґ])", m["before"]):
@@ -277,7 +282,7 @@ def extract(text: str, fields: list[str], filled=None) -> dict:
     if len(fields) == 1 or not re.search(TERMS, rest, re.I):
         guess(["date_act_signed", "money_transfer_deadline"], re.findall(rf"\d+{KIND}", rest))
 
-    if " " in re.sub(r"^[ув]\s+", "", found.get("city", ""), flags=re.I) and re.search(rf"{re.escape(found['city'])}\s*(?:[«„“\"]|{FORM})", text, re.I):
+    if " " in re.sub(r"^[ув]\s+", "", found.get("city", ""), flags=re.I) and re.search(rf"{re.escape(found['city'])}[^\S\n]*(?:[«„“\"]|{FORM})", text, re.I):
         del found["city"]  # «Львів Кафе «Ранок»»: де закінчується місто й починається назва, без коми не видно
         if not re.search(FORM, found.get("enterprise", ""), re.I):
             found.pop("enterprise", None)

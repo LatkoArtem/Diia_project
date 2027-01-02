@@ -10,6 +10,8 @@ from validation import normalize_answers
     ("city", "львів", "Львів"),
     ("city", "«Львів»", "Львів"),
     ("enterprise", "«Вигадана Ромашка»", "Вигадана Ромашка"),
+    ("enterprise", "АТ-Сервіс", "АТ-Сервіс"),
+    ("enterprise", "ЧП «Калина»", "Калина"),
     ("customer_phone_number", "099 123-45-67", "+380991234567"),
     ("customer_phone_number", 380991234567, "+380991234567"),
     ("performer_iban", "ua00 0000 0000 0000 0000 0000 0000 2", "UA" + "0" * 26 + "2"),
