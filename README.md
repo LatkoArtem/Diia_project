@@ -21,12 +21,14 @@ With an API key a language model reads the answers. Without one simple rules do 
 ## What you can do with it
 
 - Answer seven questions, for example both phone numbers in one message. A list at the start shows what you will need. The answer lights up for a moment in the contract, then the sheet scrolls to the fields of the next question.
-- See a mistake at once: a company code with 7 digits, a city typed as "Hello" or a date like 31 June is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
-- Click any field in the contract to change it, or write a sentence like "Change the date to January 20, 2027". Ukrainian works too, and the date is written in Ukrainian either way.
+- See a mistake at once: a phone number without one digit, a city typed as "Hello", a date like 31 June or a director's name in the wrong grammatical case is not saved, and the reason appears in the chat and next to the field. The right values from the same message are kept.
+- Click any field in the contract to change it, or write a sentence like "Change the date to January 20, 2027". Ukrainian works too, and the date is written in Ukrainian either way. The chat shows what the value was and what it is now.
 - Download a DOCX that looks like an official document: A4 margins, justified text, clause numbers on a hanging indent, both sides next to each other at the end, real page numbers. Only the placeholders change, and the text around them keeps its formatting.
 - Add your own Word template: mark the fields with names in double curly braces, put the `.docx` in `backend/storage/templates` and restart the server. The chat asks one question per field. If you change the fields in the file later, restart the server again. To change an answer in the chat in demo mode, use the name of its field: "Change sum to 700".
 
 <img src="assets/screens/edit.webp" alt="All 16 fields are filled in. The date field is open for editing in the contract and shows an error: there is no such date as 31.06.2027 in the calendar" width="100%">
+
+When the file is downloaded, "New contract" starts again from an empty sheet. If it is not downloaded yet, the page asks first.
 
 On a phone the chat and the contract are two tabs. A field opens at the bottom of the screen, and a button leads to the next empty one. The page follows the light or dark theme of the system.
 
@@ -60,7 +62,7 @@ flowchart LR
 
 The answers stay in the SQLite file on the server. With a key they also go to the model provider you chose. In demo mode they are not sent anywhere.
 
-The live demo has no server at all. The page loads Python built for the browser ([Pyodide](https://pyodide.org)) and runs the same FastAPI application there, with the same rules, checks and Word template. The code for this is in `frontend/src/browser`. The first start takes 10 to 20 seconds.
+The live demo has no server at all. The page loads Python built for the browser ([Pyodide](https://pyodide.org)) and runs the same FastAPI application there, with the same rules, checks and Word template. The code for this is in `frontend/src/browser`. The first start takes up to 20 seconds.
 
 ## Run it
 
@@ -117,11 +119,12 @@ What was checked and how:
 ## What it does not do yet
 
 - The language model mode was tested only against a local stub server, not with a live provider. All screenshots show demo mode.
-- There is one template, a contract for legal services, and no lawyer has checked its text.
+- There is one template, a contract for legal services, and no lawyer has checked its text. The customer in it is a private enterprise (приватне підприємство), so the name of a company of another kind, like ТОВ or ФОП, is refused with an explanation.
 - The page shows the text of the contract and the place of every field, not the exact Word layout: the page uses Source Serif 4, the file uses Times New Roman, and page breaks and footers are only in the file.
 - Demo mode understands short answers in Ukrainian and simple ones in English. It refuses greetings, commands and lone words that do not look like a name, but it knows only some phrases, so a stray capitalised word can still become an answer. The chat repeats what it saved. Read the contract before you download it.
-- Demo mode does not answer questions and does not change the grammatical case of a name. The contract period has to be a length, like "1 рік" (1 year), not an end date.
+- Demo mode does not answer questions. It turns "на Одесу" into the city Одеса, but it does not change the case of other names. The check of a person's name looks only at common endings: it notices "Іваненко Іван Іванович" where the contract needs "Іваненка Івана Івановича", but a rare name can pass.
+- The contract period has to be a length, like "1 рік" (1 year), not an end date.
 - The checks are simple. They look at the length of a code or an IBAN, at whether a date exists and at whether a name is in Ukrainian letters, not at checksums or registers. The fields of your own template are not checked at all.
-- A reload of the page starts a new contract. The browser asks before that.
+- A reload of the page starts a new contract. The browser asks before that if the file is not downloaded yet.
 - There are no accounts and no button to delete the answers. Run it on your own computer, not on a public server.
 - It makes DOCX only, no PDF.
