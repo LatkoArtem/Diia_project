@@ -162,6 +162,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .field:focus-visible { outline: 0; }
 .field:focus-visible > .ink { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row .error { display: block; }
+.row:not(.sides) > :first-child:not(:has(~ div .error)) .error { width: calc(200% + 12px); } /* місто й дата в одному рядку: під датою порожньо, пояснення йде на всю ширину */
 .contract .error { color: var(--error); font: 15px/1.4 var(--sans); }
 
 /* Зміна поля: картка під ним, на телефоні внизу екрана */
